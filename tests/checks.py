@@ -12052,15 +12052,15 @@ check("with the sea off, none of the views of it",
               for st_ in ac.Stills(400.0).order))
 ac.COAST = True
 
-# --- the game museum --------------------------------------------------------------
+# --- the museum --------------------------------------------------------------
 pl_ = ac.museum_plan()
 pieces_ = [p_ for _, _, ps_ in ac.MUSEUM_WINGS for p_ in ps_]
 bad_, thin_, dead_, odd_ = [], [], [], set()
 for p_ in pieces_:
     for w_, h_ in ((20, 6), (33, 9), (72, 22), (150, 46), (241, 75)):
-        c_ = ac.Canvas(w_, h_)
+        c_ = ac.Canvas(w_, max(3, int(w_ * 0.5 / p_[1])), p_[1])
         p_[0](c_, 7.3)
-        full_ = sum(g_ != " " for r_ in c_.ch for g_ in r_) / float(w_ * h_)
+        full_ = sum(g_ != " " for r_ in c_.ch for g_ in r_) / float(c_.w * c_.h)
         if full_ < 0.2:
             thin_.append((p_[1], w_, round(full_, 2)))
         for r_, q_ in zip(c_.ch, c_.co):
@@ -12069,20 +12069,20 @@ for p_ in pieces_:
                     bad_.append((p_[1], g_))
                 if g_ != " " and a_ not in ac.MUS_256:
                     odd_.add(a_)
-    d_ = [ac.Canvas(72, 22) for _ in range(2)]
+    d_ = [ac.Canvas(72, int(36 / p_[1]), p_[1]) for _ in range(2)]
     for c_, t_ in zip(d_, (7.3, 9.1)):
         p_[0](c_, t_)
     if d_[0].ch == d_[1].ch and d_[0].co == d_[1].co:
         dead_.append(p_[1])
-check("every piece in the museum draws at any size, in ASCII and its own colours",
+check("every painting in the museum draws at any size, in ASCII and its own colours",
       len(pieces_) == 12 and not bad_ and not thin_ and not odd_,
       "%s %s %s" % (bad_[:3], thin_[:5], odd_))
 check("and is alive: something in it moves", not dead_, str(dead_))
-check("every piece hangs somewhere, with its game and who made it on a plaque",
+check("every painting hangs somewhere, its shape, with a plaque: what, who, when, where",
       len(pl_["hung"]) == len(pieces_)
       and all(h_["piece"] is p_ for h_, p_ in zip(pl_["hung"], pieces_))
-      and all(len(p_) == 5 and all(p_[1:]) and max(map(len, p_[1:4])) < 60
-              for p_ in pieces_))
+      and all(len(p_) == 6 and 0.5 < p_[1] < 2.2 and all(p_[2:])
+              and max(map(len, p_[2:5])) < 60 for p_ in pieces_))
 # On foot from the door to every one of them, and nowhere a wall is.
 seen_, todo_ = {(0, 3)}, [(0, 3)]
 while todo_:
@@ -12114,7 +12114,7 @@ for h_ in pl_["hung"]:
         for x_ in range(160):
             rx_, rz_ = vw_.ray(x_)
             d_ = math.hypot(h_["x"] - mv_.x, h_["z"] - mv_.z)
-            u_ = 0.5 + (x_ - vw_.cx) * d_ / vw_.fx / ac.MUSEUM_WIDE
+            u_ = 0.5 + (x_ - vw_.cx) * d_ / vw_.fx / h_["wide"]
             q_ = (ac.MUSEUM_PIC[1] - 1.75 - (vw_.horizon - y_) * d_ / vw_.fy) / (
                 ac.MUSEUM_PIC[1] - ac.MUSEUM_PIC[0])
             if 0.02 < u_ < 0.98 and 0.02 < q_ < 0.98:
@@ -12127,7 +12127,8 @@ check("every piece can be walked to from the door, and stood in front of",
       not lost_ and not wrong_, "%s %s" % (lost_, wrong_))
 check("and hangs the right way round on whichever wall it is", not mirror_, str(mirror_))
 check("no two pieces hang over each other, and none over an arch",
-      all(math.hypot(a_["x"] - b_["x"], a_["z"] - b_["z"]) > ac.MUSEUM_WIDE + 0.6
+      all(math.hypot(a_["x"] - b_["x"], a_["z"] - b_["z"])
+          > (a_["wide"] + b_["wide"]) * 0.5 + 0.6
           or a_["fx"] * b_["fx"] + a_["fz"] * b_["fz"] < 0.5
           for k_, a_ in enumerate(pl_["hung"]) for b_ in pl_["hung"][:k_]))
 # Walked about in at random: never off the floor, and the door lets you out.
@@ -12162,7 +12163,7 @@ txt_ = "\n".join("".join(r_) for r_ in ac.render_museum(mv_, 80, 24, 60.0)[0])
 x_ = mv_.key(ord("x"), 53.0)
 check("a closer look: enter, along to the next with d, its plaque, x steps back",
       at_ == 3 and nx_ == 4 and x_ is None and mv_.close is None
-      and pieces_[4][2] in txt_ and "ConcernedApe" in txt_, txt_[-300:])
+      and pieces_[4][2] in txt_ and "Hokusai" in txt_, txt_[-300:])
 for w_, h_ in ((20, 6), (24, 10), (81, 24), (160, 45), (301, 91)):
     for y_ in range(8):
         mv_.yaw = y_ * 0.8
@@ -12200,7 +12201,7 @@ for q_ in ((0, 0), (900, 900), (-2000, 300), (1500, -2000), (-4000, -3000)):
     seen2_.add((got_[1]["i"], got_[1]["j"]) if got_ else None)
 check("a cab finds one, its door takes you in, and it lets you out clear of it",
       all(found_) and len(seen2_) >= 4
-      and ("the game museum", "museum") in ac.TAXI_DESTS,
+      and ("the museum", "museum") in ac.TAXI_DESTS,
       "%s %s" % (found_, seen2_))
 sp_ = ac.find_place(0, 0, "museum")
 sg_ = ["".join("".join(r_) for r_ in ac.render_street(ac.View(

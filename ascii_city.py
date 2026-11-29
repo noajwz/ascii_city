@@ -3997,7 +3997,7 @@ def lot(i, j):
                 b["tower"] = {"door": 3, "u": CELL * 0.5, "i": i, "j": j,
                               "height": LANDMARK_H, "kind": "party", "landmark": lm}
         b["landmark"] = lm
-        # The game museum, last of all and only where there is nothing else:
+        # The museum, last of all and only where there is nothing else:
         # it takes an ordinary building and moves nothing.
         if (_mix(i, j, 5901) % MUSEUM_ODDS == 0 and not b["tree"] and not d["park"]
                 and d not in (INDUSTRIAL, STRIP, AIRPORT, UNIVERSITY, SUBURBS)
@@ -31278,7 +31278,7 @@ CHEAT_HIDDEN = [
     # Off the panel on 2026-11-16, for the checks still.
     ("]", "building site", "site"), ("}", "empty lot", "plot"),
     ("(", "fountain show", "fountain"), ('"', "the library", "library"),
-    (".", "a flight", "flight"), ("z", "the game museum", "museum"),
+    (".", "a flight", "flight"), ("z", "the museum", "museum"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -31776,7 +31776,7 @@ def _factory_spot(x, z, kind):
 
 
 def _museum_spot(x, z):
-    """Across the street from the nearest game museum, as far back as there is
+    """Across the street from the nearest museum, as far back as there is
     to see its front from. The next press, or cab, the next."""
     ci = int(x / CELL + BIG) - BIG
     cj = int(z / CELL + BIG) - BIG
@@ -33930,7 +33930,7 @@ TAXI_DESTS = [("the casino", "casino"), ("the club", "club"),
               ("the beach", "beach"), ("the pier", "seapier"),
               ("the launch pad", "launchpad"), ("the harbour", "harbour"),
               ("the tackle shop", "tackle"), ("the fishing boat", "herring"),
-              ("the game museum", "museum")]
+              ("the museum", "museum")]
 DRIVER_SAYS = ["Busy night.", "Where you headed, friend?", "Meter's running.",
                "You see the fireworks over the bay? I saw them once.",
                "I don't go into the woods after dark. Nobody does.",
@@ -43515,14 +43515,15 @@ def step_out(x, z, yaw):
     return x, z
 
 
-# --- the game museum: what hangs in it ------------------------------------------
-# Asked for on 2026-11-24: "a videogame-museum you can walk in to and have ascii
-# art of videogames I love". The pieces are the city's own: for each game a scene
-# in the spirit of it - a lamp down in a cavern, a farm at first light - with a
-# plaque, and not its characters or its art. A piece is a function that draws on
-# a Canvas in a space 160 wide and 100 high, square, y downwards: worked out at
-# the size it is seen at and never stretched, so it is a smudge of colour across
-# the room and all there up close. To hang another: a function, a row in a wing.
+# --- the museum: what hangs in it ----------------------------------------------
+# Asked for on 2026-11-24 as a museum of video games, and on 2026-11-29 made a
+# museum of paintings instead: "make it a regular museum with ascii paintings".
+# Only paintings that are free to copy - by painters dead more than seventy
+# years, and long published - drawn here in ASCII, each the shape it really is.
+# A painting is a function that draws on a Canvas a space 100 high and as wide
+# as it is in proportion, y downwards: worked out at the size it is seen at and
+# never stretched, a smudge of colour across the room and all there up close.
+# To hang another: a function, a row in a wing.
 MUS = {}                # the museum's colours, by name: init_colors() fills it in
 MUS_256 = {
     "white": 231, "light": 251, "grey": 245, "dim": 240, "dark": 236, "ink": 234,
@@ -43531,6 +43532,7 @@ MUS_256 = {
     "yellow": 227, "gold": 220, "amber": 214, "orange": 208, "rust": 166,
     "brown": 94, "tan": 180, "cream": 230, "red": 196, "wine": 88, "rose": 161,
     "pink": 218, "hot": 206, "violet": 135, "plum": 54, "lilac": 183,
+    "umber": 95, "ochre": 178, "olive": 100, "peach": 223, "slate": 67,
     "lcd0": 22, "lcd1": 64, "lcd2": 106, "lcd3": 149,
 }
 MUS_RAMP = " .:-=+*#%@"
@@ -43547,19 +43549,21 @@ def mus(name):
             "red": ROU_RED, "wine": EMBER, "rose": ROU_RED, "green": ROU_GREEN,
             "lime": FIREFLY, "leaf": GRASS, "pine": GRASS, "blue": CROWN_BLUE,
             "royal": CROWN_BLUE, "cyan": NEON[1 % len(NEON)][0], "sea": RAIN,
-            "teal": RAIN_FAR, "navy": RAIN_FAR, "lcd0": GRASS, "lcd1": GRASS,
+            "teal": RAIN_FAR, "navy": RAIN_FAR, "umber": BARK, "ochre": GOLD_DIM,
+            "olive": GRASS, "peach": STAR_WARM, "slate": RAIN_FAR,
+            "lcd0": GRASS, "lcd1": GRASS,
             "lcd2": FIREFLY, "lcd3": FIREFLY, "dim": HAZE, "dark": HAZE, "ink": HAZE}
     return near.get(name, NEON[0][0] if name in ("hot", "pink") else NEON[0][1])
 
 
 class Canvas:
-    """A piece being drawn, w by h characters of its 160 by 100."""
+    """A painting being drawn, w by h characters of its 100 * aspect by 100."""
 
-    def __init__(self, w, h):
+    def __init__(self, w, h, aspect=1.6):
         self.w, self.h = w, h
         self.ch = [[" "] * w for _ in range(h)]
         self.co = [[None] * w for _ in range(h)]
-        self.kx, self.ky = 160.0 / w, 100.0 / h
+        self.kx, self.ky = 100.0 * aspect / w, 100.0 / h
 
     def put(self, x, y, glyph, colour):
         """One character at a point of the piece."""
@@ -43647,744 +43651,615 @@ def _rough(x, seed, big=7.0):
     return hit[0] + (hit[1] - hit[0]) * (f * f * (3.0 - 2.0 * f))
 
 
-def art_cavern(c, t):
-    """A lamp, a long way down."""
-    lx, ly = 104.0, 45.0
-    glow = 1.0 + 0.06 * math.sin(t * 2.1) + 0.03 * math.sin(t * 5.3)
-
-    def air(x, y):
-        d = math.hypot(x - lx, (y - ly) * 1.1) / glow
-        if d < 15.0:
-            return 0.62 - d * 0.02, "ice"
-        if d < 30.0:
-            return 0.36 - (d - 15.0) * 0.012, "sky"
-        if d < 62.0 and _mix(int(x * 2), int(y * 2), 7011) % 100 < 62 - d:
-            return 0.15, "sea"
-        return (0.14, "navy") if _mix(int(x), int(y), 7013) % 9 == 0 else None
-    c.area(0, 0, 160, 100, air)
-    for layer, (deep, colour, lit) in enumerate(
-            ((34.0, "royal", 0.22), (24.0, "teal", 0.28), (15.0, "dim", 0.75))):
-        def rock(x, y, deep=deep, colour=colour, lit=lit, layer=layer):
-            fang = _rough(x, 10 + layer, 6.0 + layer * 3) ** 2
-            edge = deep * 0.35 + deep * 1.1 * fang
-            if y < edge:
-                return lit - 0.25 * (edge - y < 3.0), colour
-            low = 100.0 - deep * (0.2 + 0.9 * _rough(x + 40, 20 + layer, 9.0) ** 2)
-            if y > low:
-                return lit + (0.2 if y - low < 2.5 else 0.0), colour
-            return None
-        c.area(0, 0, 160, 100, rock)
-    # A broken arch with the dark in it, and the stones it stood on.
-    for x0, w, top in ((16, 7, 42), (47, 7, 50)):
-        c.area(x0, top, x0 + w, 88, lambda x, y, x0=x0, w=w: (
-            "|" if x - x0 < 2.2 else "[" if int(y / 5) % 2 and x - x0 > w - 3
-            else ":", "grey" if x - x0 > w - 3 else "dim"))
-
-    def arch(x, y):
-        r = math.hypot((x - 35.0) / 1.0, y - 45.0)
-        return ("#" if r > 19.5 else "=", "dim") if 15.5 < r < 22.0 and (
-            y < 45.0 and x < 48.0) else None
-    c.area(12, 22, 58, 46, arch)
-    # The way out to the lamp, the lamp, and what drips.
-    c.area(58, 82, 160, 85, lambda x, y: ("=" if int(x / 3) % 4 else "#", "grey"))
-    c.area(96, 85, 112, 100, lambda x, y: (
-        "#" if abs(x - 104) < 6 - (y - 85) * 0.1 else " ", "dark"))
-    c.line(104, 56, 104, 82, "light", "|")
-    c.line(99, 82, 109, 82, "light", "=")
-    c.line(104, 34, 104, 37, "light", "|")
-    c.poly([(98, 38), (110, 38), (107, 34), (101, 34)], c.flat("=", "light"))
-    c.ell(lx, ly + 1, 6.0, 7.5, lambda u, v: (
-        ("@" if u * u + v * v < 0.45 else "O"), "white"))
-    c.poly([(99, 53), (109, 53), (107, 56), (101, 56)], c.flat("=", "light"))
-    for k in range(7):
-        m = _mix(k, 3, 7015)
-        x = 8 + m % 148
-        y = (t * (30 + (m >> 8) % 20) + (m >> 13) % 100) % 100
-        c.put(x, y, "'", "sky" if y > 24 else "teal")
-    for k in range(9):                          # what drifts in the light
-        m = _mix(k, 5, 7017)
-        a = t * (0.2 + (m & 7) * 0.03) + m % 63
-        c.put(lx + math.cos(a) * (12 + m % 26), ly + math.sin(a * 1.3) * (8 + m % 17),
-              ".", "white")
+def _stroke(a):
+    """The character a brushstroke going this way is: a in radians, on screen."""
+    a = a % math.pi
+    if a < 0.39 or a > 2.75:
+        return "-"
+    return "\\" if a < 1.18 else "|" if a < 1.96 else "/"
 
 
-def art_bells(c, t):
-    """Bells, hung on red thread."""
-    c.area(0, 0, 160, 100, lambda x, y: (
-        (0.10 + 0.22 * (y / 100.0) ** 2 + 0.12 * (_rough(x + y * 0.6, 31, 14) > 0.62),
-         "wine") if (int(x) * 3 + int(y) * 5) % 7 < 4 else None))
-    # The web of it, from one corner out, and across.
-    ends = [(160, 4), (160, 26), (160, 52), (150, 100), (118, 100), (82, 100),
-            (46, 100), (12, 100)]
-    for x, y in ends:
-        c.line(4, 2, x, y, "rose")
-    for ring in range(1, 8):
-        r = 0.13 * ring
-        pts = [(4 + (x - 4) * r, 2 + (y - 2) * r + 3.0 * math.sin(ring))
-               for x, y in ends]
-        for p, q in zip(pts, pts[1:]):
-            c.line(p[0], p[1], q[0], q[1], "wine")
-    for k, (bx, by, s) in enumerate(((36, 40, 9), (64, 62, 13), (93, 34, 11),
-                                     (122, 58, 17), (146, 30, 7))):
-        sway = math.sin(t * (1.3 - s * 0.03) + k * 1.7) * 1.8
-        x0 = bx + sway
-        c.line(bx - sway * 0.2, 0, x0, by - s * 1.25, "red", "|")
-
-        def bell(x, y, x0=x0, by=by, s=s):
-            v = (y - (by - s * 1.2)) / (s * 2.2)        # 0 at the crown, 1 at the lip
-            if not 0.0 <= v <= 1.0:
-                return None
-            half = s * (0.36 + 0.5 * math.sqrt(v) + 0.9 * max(0.0, v - 0.72))
-            u = (x - x0) / half
-            if abs(u) > 1.0:
-                return None
-            lit = 0.85 - 0.75 * abs(u + 0.38)
-            if v > 0.9 or 0.16 < v < 0.22:
-                return 0.95 if u < 0.2 else 0.6, "cream" if u < 0.0 else "gold"
-            if 0.60 < v < 0.68:
-                return "o" if int((u + 1) * 5) % 2 else "-", "brown"
-            return max(0.45, lit + 0.15), (
-                "gold" if lit > 0.45 else "amber" if lit > 0.15 else "rust")
-        c.area(x0 - s * 1.4, by - s * 1.4, x0 + s * 1.4, by + s * 1.1, bell)
-        c.put(x0 + sway * 0.9, by + s * 1.12, "@", "amber")
-        c.put(x0, by - s * 1.28, "8", "cream")
-    for k in range(14):
-        m = _mix(k, 8, 7021)
-        y = 100.0 - (t * (3 + m % 4) + (m >> 9) % 100) % 100
-        c.put((m >> 3) % 160 + math.sin(t + k) * 2, y, ".", "pink")
+def _skin(lit):
+    """A face or a hand: solid, and lit by its colour, which reads as a face
+    where a ramp of glyphs reads as a texture."""
+    return "#", ("cream" if lit > 0.66 else "peach" if lit > 0.46 else
+                 "tan" if lit > 0.28 else "umber")
 
 
-def art_spiral(c, t):
-    """A vault door, and everything coming out of it."""
-    c.area(0, 0, 160, 100, lambda x, y: (
-        ("_" if int(y) % 12 < 2 else "|" if int(x + (int(y) // 12 % 2) * 9) % 18 < 1.2
-         else None) or " ", "dark") if y < 74 else None)
-    c.area(0, 74, 160, 100, lambda x, y: (
-        ("/" if int((x - 80) / (y - 60) * 9) % 4 == 0 else "-"
-         if int(220 / (y - 66)) % 3 == 0 else "."),
-        "dim"))
-    cx, cy = 80.0, 48.0
-
-    def wall(x, y):
-        r = math.hypot(x - cx, y - cy)
-        if r > 45.0 or r < 35.5:
-            return None
-        a = int((math.atan2(y - cy, x - cx) + math.pi) * 12 / math.tau * 2)
-        return ("#" if a % 2 else "%", "grey" if a % 2 else "dim")
-    c.area(30, 2, 130, 96, wall)
-
-    def door(u, v):
-        r = math.hypot(u, v)
-        lit = 0.45 + 0.28 * (-u - v) / 1.4
-        return (0.9, "tan") if r > 0.93 else (lit, "brown" if lit < 0.4 else "tan")
-    c.ell(cx, cy, 35.0, 35.0, door)
-    spin = t * 0.5
-    for k in range(6):                          # the chambers, going round
-        a = spin + k * math.tau / 6
-        hx, hy = cx + math.cos(a) * 21.0, cy + math.sin(a) * 21.0
-        full = (k + int(t * 0.8)) % 6 < 4
-        c.ell(hx, hy, 8.2, 8.2, lambda u, v, full=full: (
-            ("O", "brown") if u * u + v * v > 0.72 else
-            (("@", "gold") if u * u + v * v < 0.14 else ("%", "amber")) if full else
-            (" ", "dark")))
-    c.ell(cx, cy, 6.5, 6.5, lambda u, v: ("#" if u * u + v * v > 0.5 else "+", "cream"))
-    for arm in range(5):                        # and out it all comes
-        for n in range(17):
-            f = (n + (t * 1.7) % 1.0) / 17.0
-            a = arm * math.tau / 5 + f * 3.4 - t * 0.35
-            r = 10.0 + f * 92.0
-            x, y = cx + math.cos(a) * r, cy + math.sin(a) * r * 0.8
-            colour = ("white", "yellow", "orange", "red")[min(3, int(f * 4.6))]
-            c.put(x, y, "@" if f < 0.75 else "O", colour)
-            if f > 0.3:
-                c.put(x - math.cos(a) * 2.2, y - math.sin(a) * 1.8, "o", "rust")
+def _blot(x, y, seed, every=1):
+    """A dab of paint, hashed: 0 to 1, for speckling a field."""
+    return _mix(int(x * every) + 7000, int(y * every) + 7000, seed) % 1000 / 1000.0
 
 
-def art_throne(c, t):
-    """An empty throne, with the fires lit."""
-    def room(x, y):
-        if y > 78:
-            return "+" if (int(x / 8) + int(y / 5)) % 2 else ".", "plum"
-        if int(x) % 20 < 2:
-            return "|", "plum"
-        return ":" if (int(x) * 7 + int(y) * 3) % 23 == 0 else " ", "plum"
-    c.area(0, 0, 160, 100, room)
-    for k in range(4):                          # the steps
-        c.area(38 - k * 8, 78 + k * 5.2, 122 + k * 8, 83 + k * 5.2,
-               lambda x, y, k=k: ("=" if (y - 78 - k * 5.2) < 2.2 else "#",
-                                  "light" if (y - 78 - k * 5.2) < 2.2 else "dim"))
-    c.poly([(71, 78), (89, 78), (97, 99), (63, 99)], lambda x, y: (
-        "#" if abs(x - 80) < 8 + (y - 78) * 0.3 else "|", "wine"))
-    # The seat: square, tall, and gold, and nobody in it.
-    c.poly([(58, 78), (58, 24), (64, 12), (72, 22), (80, 6), (88, 22), (96, 12),
-            (102, 24), (102, 78)], lambda x, y: (
-                0.75 - 0.35 * (x > 92) + 0.15 * (x < 64), "amber" if x > 92 else "gold"))
-    c.area(65, 28, 95, 60, lambda x, y: (
-        0.5 + 0.2 * math.sin(x * 0.9) * math.sin(y * 0.7), "wine" if x > 88 else "rose"))
-    c.area(62, 58, 98, 66, lambda x, y: (0.85 if y < 60.5 else 0.6, "red"))
-    for x0 in (52, 99):
-        c.area(x0, 52, x0 + 9, 78, lambda x, y: (0.8 if y < 55.5 else 0.45,
-                                                 "gold" if y < 55.5 else "brown"))
-    for gx, gy, col in ((64, 19, "cyan"), (80, 15, "hot"), (96, 19, "cyan")):
-        c.put(gx, gy, "@" if math.sin(t * 2 + gx) > 0 else "O", col)
-    for bx in (20, 140):                        # the fires, in squares
-        c.poly([(bx - 10, 62), (bx + 10, 62), (bx + 5, 72), (bx - 5, 72)],
-               c.flat("#", "dim"))
-        c.area(bx - 2, 72, bx + 2, 94, c.flat("|", "grey"))
-
-        def fire(x, y, bx=bx):
-            qx, qy = math.floor(x / 4) * 4 + 2 - bx, math.floor(y / 4) * 4 + 2
-            n = _mix(int(qx) + 99, int(qy) + int(t * 9), 7031) % 100 / 100.0
-            top = 60 - (1 - abs(qx) / 11.0) * (26 + 8 * n)
-            if qy < top or abs(qx) > 9:
-                return None
-            f = (60 - qy) / 34.0
-            return "#", "cream" if f < 0.2 else "yellow" if f < 0.4 else (
-                "orange" if f < 0.7 else "red")
-        c.area(bx - 12, 22, bx + 12, 62, fire)
-    for ring in range(3):                       # shots, in rings
-        f = ((t * 0.32 + ring / 3.0) % 1.0)
-        for k in range(14):
-            a = k * math.tau / 14 + ring * 0.3
-            c.put(80 + math.cos(a) * (14 + 75 * f), 44 + math.sin(a) * (10 + 48 * f),
-                  "*" if f < 0.5 else "o",
-                  ("white", "lilac", "violet")[min(2, int(f * 3))])
-
-
-def art_farm(c, t):
-    """A farm, the minute the sun is up."""
-    def sky(x, y):
-        d = math.hypot(x - 46, (y - 46) * 1.2)
-        if d < 13:
-            return "@", "cream"
-        bands = ((20, "yellow", .75), (32, "gold", .6), (46, "amber", .5),
-                 (64, "orange", .4), (84, "rose", .33), (112, "violet", .27),
-                 (999, "royal", .2))
-        for r, colour, lit in bands:
-            if d + 3 * math.sin(math.atan2(y - 46, x - 46) * 16 + t * 0.2) < r:
-                return lit, colour
-    c.area(0, 0, 160, 52, sky)
-    c.area(0, 34, 160, 60, lambda x, y: ("^" if y - (47 - 9 * _rough(x, 41, 26)) < 3 else
-                                         "%", "pine") if y > 47 - 9 * _rough(x, 41, 26)
-           else None)
-    c.area(0, 52, 160, 100, lambda x, y: ((0.35 + 0.2 * _rough(x + y * 3, 43, 3)),
-                                          "leaf" if y > 58 else "green"))
-    spots = []                                  # rows of crops, running away
-    for row in range(9):
-        for n in range(22):
-            f = n / 21.0
-            x, y = 6 + (row * 17.5 - 4) * (1 - f * 0.72) + f * 34, 97 - f * 36
-            if x < 112 - f * 4:
-                spots.append((f, x, y, row % 3, n))
-                w = 5.5 * (1 - f * 0.7)
-                c.area(x - w, y - 1, x + w, y + 0.6, c.flat(":", "brown"))
-    for f, x, y, kind, n in spots:
-        for o in (-2.0, 0.0, 2.0):
-            c.put(x + o * (1 - f), y - 1.2, "\\|/"[int(o / 2) + 1], "lime")
-        if n % 2 == 0 and f < 0.8:
-            for o in (-1.5, 0.0, 1.5):
-                c.put(x + o * (1 - f), y - 3.4 * (1 - f * 0.6), "o@*"[kind],
-                      ("red", "gold", "hot")[kind])
-    # The barn, its silo, and the mill going round.
-    c.poly([(112, 78), (112, 50), (118, 42), (130, 36), (142, 42), (148, 50), (148, 78)],
-           lambda x, y: ("|" if int(x) % 4 < 2 else "#", "red" if x < 138 else "wine"))
-    for p, q in (((111, 50), (118, 41)), ((118, 41), (130, 35)), ((130, 35), (142, 41)),
-                 ((142, 41), (149, 50))):
-        c.line(p[0], p[1], q[0], q[1], "white")
-    c.area(122, 60, 138, 78, lambda x, y: (
-        "#" if abs(x - 122) < 1.6 or abs(x - 137.5) < 1.6 or y < 62 or
-        abs(abs(x - 130) / 8 - abs(y - 70) / 9) < 0.16 else "=", "cream" if
-        abs(x - 122) < 1.6 or abs(x - 137.5) < 1.6 or y < 62 or
-        abs(abs(x - 130) / 8 - abs(y - 70) / 9) < 0.16 else "wine"))
-    c.area(126, 45, 134, 53, c.flat("@", "amber"))
-    c.area(150, 38, 160, 78, lambda x, y: ("=" if int(y) % 7 < 1.5 else "|",
-                                           "light" if x < 155 else "grey"))
-    c.ell(155, 39, 6, 7, c.flat("%", "rust"))
-    c.poly([(79, 66), (83, 34), (89, 34), (93, 66)], lambda x, y: (
-        "#" if int(y) % 9 < 2 else "=", "tan"))
-    for k in range(4):
-        a = t * 0.7 + k * math.pi / 2
-        for s in range(2, 17):
-            c.put(86 + math.cos(a) * s, 33 + math.sin(a) * s,
-                  "#" if s > 4 else "+", "white")
-            if s > 5:
-                c.put(86 + math.cos(a) * s - math.sin(a) * 2.4,
-                      33 + math.sin(a) * s + math.cos(a) * 2.4, "=", "cream")
-    for k in range(27):
-        c.put(2 + k * 6, 58, "+", "tan")
-        c.put(5 + k * 6, 58, "-", "tan")
-    for k in range(4):
-        x = (t * 3 + k * 47) % 180 - 10
-        y = 12 + k * 5 + math.sin(t * 2 + k) * 1.5
-        c.put(x, y, "v" if math.sin(t * 6 + k * 2) > 0 else "^", "ink")
-
-
-def art_dream(c, t):
-    """The night sky over somewhere soft, in eight bits."""
-    def q(x, y):
-        return math.floor(x / 4) * 4 + 2, math.floor(y / 4) * 4 + 2
+def art_starry(c, t):
+    """Vincent van Gogh, The Starry Night (1889)."""
+    swirls = ((58, 34, 20, 1.0), (36, 30, 11, -0.8), (88, 46, 9, 0.7))
+    stars = ((14, 18, 5), (37, 12, 4), (70, 9, 4), (91, 24, 5), (52, 50, 3),
+             (98, 52, 4), (24, 44, 4), (79, 34, 3))
 
     def sky(x, y):
-        x, y = q(x, y)
-        band = int(y / 13 + ((int(x / 4) + int(y / 4)) % 2) * 0.5)
-        return ".:-=+*#"[min(6, 1 + band // 2)], ("navy", "royal", "plum", "violet",
-                                                 "violet", "hot", "pink")[min(6, band)]
-    c.area(0, 0, 160, 100, sky)
-    for k in range(26):
-        m = _mix(k, 51, 7041)
-        x, y = q(m % 160, (m >> 9) % 46)
-        on = math.sin(t * 1.6 + m % 63)
-        c.area(x - 1.9, y - 1.9, x + 1.9, y + 1.9, c.flat("#" if on > .3 else "+",
-               "cream" if on > 0.3 else "lilac"))
+        fx, fy = 1.0, -0.12 * math.sin(x / 13.0 + t * 0.15)      # the drift of it
+        for sx, sy, r, turn in swirls:
+            dx, dy = x - sx, (y - sy) * 1.3
+            d = math.hypot(dx, dy)
+            if d < r * 2.2:
+                pull = turn * max(0.0, 1.0 - d / (r * 2.2)) * 3.0
+                fx, fy = fx - dy / max(d, 1.0) * pull, fy + dx / max(d, 1.0) * pull
+        a = math.atan2(fy * 2.0, fx)
+        for sx, sy, r in stars:
+            d = math.hypot(x - sx, (y - sy) * 1.25)
+            if d < r * 0.55:
+                return "@", "cream"
+            if d < r * 1.7:
+                ring = int(d * 1.6 - t * 1.4) % 3
+                if ring == 0:
+                    return "O", "yellow"
+                return _stroke(a), ("gold", "ice")[ring - 1]
+        m = math.hypot(x - 110, (y - 14) * 1.25)
+        if m < 8.5:
+            return ("@" if math.hypot(x - 114, (y - 11) * 1.25) > 6.0 else " "), "yellow"
+        if m < 14.0:
+            return _stroke(a), ("yellow" if int(m * 1.3 - t) % 2 else "gold")
+        n = _blot(x, y, 7201, 0.7)
+        band = math.sin(y * 0.45 + 2.0 * math.sin(x * 0.08) + t * 0.6)
+        colour = ("ice" if n > 0.9 else "sky" if band > 0.55 else "blue" if band > -0.2
+                  else "royal" if n > 0.4 else "navy")
+        return _stroke(a), colour
+    c.area(0, 0, 125, 72, sky)
 
-    def moon(x, y):
-        x, y = q(x, y)
-        if math.hypot(x - 118, y - 28) < 22 and math.hypot(x - 109, y - 23) > 19:
-            return "#", "yellow" if x + y < 152 else "gold"
-        return None
-    c.area(90, 2, 146, 56, moon)
-    for cx, cy, s in ((30, 34, 1.0), (84, 52, 0.8), (146, 60, 1.1)):
-        drift = math.floor(math.sin(t * 0.3 + cx) * 2) * 2
-
-        def cloud(x, y, cx=cx + drift, cy=cy, s=s):
-            x, y = q(x, y)
-            for dx, dy, r in ((-12, 2, 8), (0, -3, 11), (12, 1, 9), (0, 4, 9)):
-                if math.hypot(x - cx - dx * s, (y - cy - dy * s) * 1.2) < r * s:
-                    return "#", "white" if y < cy + 1 else "pink"
+    def hills(x, y):
+        top = 62 - 9 * math.sin(x / 19.0 + 0.6) - 4 * math.sin(x / 7.0)
+        if y < top:
             return None
-        c.area(cx - 30, cy - 18, cx + 30, cy + 18, cloud)
-    for n, (base, amp, colours) in enumerate(((70, 9, ("violet", "lilac")),
-                                              (82, 8, ("hot", "pink")),
-                                              (92, 5, ("green", "lime")))):
-        def hill(x, y, base=base, amp=amp, colours=colours, n=n):
-            x, y = q(x, y)
-            top = base - amp * math.sin(x / 24.0 + n * 2.1)
-            if y < top:
-                return None
-            if y < top + 4:
-                return "#", "cream" if n < 2 else "yellow"
-            return "#", colours[int((x + (y - top) * 0.7) / 12) % 2]
-        c.area(0, 55, 160, 100, hill)
-    for k in range(3):                          # asleep, whoever it is
-        f = (t * 0.25 + k / 3.0) % 1.0
-        c.words(56 + f * 16 + k, 62 - f * 22, "Z" if f > 0.4 else "z", "white")
+        return _stroke(math.atan2(-0.4, 1.0)), "teal" if y < top + 3 else "navy"
+    c.area(0, 48, 125, 80, hills)
+    for k in range(17):                         # the village, asleep
+        m = _mix(k, 3, 7203)
+        hx, hy = 38 + m % 80, 74 + (m >> 8) % 14
+        w, h = 4 + (m >> 13) % 4, 3 + (m >> 16) % 2
+        c.area(hx, hy, hx + w, hy + h, lambda x, y, hx=hx, hy=hy: (
+            "#" if (int(x) + int(y)) % 3 else ("o" if _blot(x, y, 7205) > 0.5 else "#"),
+            "gold" if (int(x - hx) + int(y)) % 4 == 1 else "royal"))
+        c.poly([(hx - 0.8, hy), (hx + w / 2, hy - 2.6), (hx + w + 0.8, hy)],
+               c.flat("^", "navy"))
+    c.poly([(70, 76), (72, 50), (74, 76)], c.flat("|", "royal"))   # the steeple
+    c.area(66, 76, 78, 86, c.flat("#", "royal"))
+    c.area(0, 86, 125, 100, lambda x, y: (_stroke(0.25), "pine" if _blot(x, y, 7207) > .4
+                                          else "navy"))
 
-
-def art_mirror(c, t):
-    """A mirror that shows you four skies and not your face."""
-    c.area(0, 0, 160, 100, lambda x, y: (
-        ("#" if (int(x / 10) + int(y / 8)) % 2 else " "), "ink") if y < 84 else (
-        "=" if int(y) % 5 < 2 else "-", "brown"))
-
-    def frame(u, v):
-        r = math.hypot(u, v)
-        if r < 0.82:
+    def cypress(x, y):                          # a dark flame, up the left
+        half = 9.5 * math.sin(math.pi * min(1.0, (100 - y) / 96.0)) ** 0.7
+        mid = 21 + 3.5 * math.sin(y / 8.0 + t * 0.3)
+        if abs(x - mid) > half:
             return None
-        a = math.atan2(v, u)
-        curl = math.sin(a * 22) * 0.5 + 0.5
-        return 0.5 + 0.45 * curl, "cream" if curl > 0.85 and u < 0 else (
-            "gold" if u + v < 0.5 else "amber")
-    c.ell(80, 46, 50, 43, frame)
-    for a in range(12):                         # the gems round it
-        g = a * math.tau / 12
-        c.put(80 + math.cos(g) * 46, 46 + math.sin(g) * 39, "O",
-              ("red", "cyan", "lime", "hot")[(a + int(t * 2)) % 4])
-
-    def glass(u, v):
-        x, y = u + 0.07 * math.sin(v * 9), v + 0.06 * math.sin(u * 8 + 1)
-        quarter = (0 if y < 0 else 2) + (0 if x < 0 else 1)
-        if abs(x) < 0.025 or abs(y) < 0.04:
-            return "/" if x * y > 0 else "\\", "white"
-        wave = 0.5 + 0.5 * math.sin(u * 7 + v * 5 * (1 if quarter % 2 else -1) + t * 0.8
-                                    + quarter)
-        colours = (("hot", "pink"), ("amber", "yellow"), ("red", "orange"),
-                   ("green", "lime"))[quarter]
-        glint = (u * 0.8 + v + 4 - t * 0.35) % 3.2
-        if glint < 0.1:
-            return "/", "white"
-        return 0.22 + 0.4 * wave, colours[wave > 0.6]
-    c.ell(80, 46, 41, 35.3, glass)
-    for k, (sx, sy) in enumerate(((60, 30), (100, 31), (61, 63), (99, 62))):
-        s = 6.0 + math.sin(t * 1.3 + k)         # a star in each
-
-        def star(x, y, sx=sx, sy=sy, s=s):
-            a = math.atan2(y - sy, x - sx) + math.pi / 2
-            r = math.hypot(x - sx, y - sy)
-            edge = s * (0.62 + 0.38 * math.cos(a * 5))
-            return ("@" if r < edge * 0.7 else "*", "white") if r < edge + 1 else None
-        c.area(sx - 9, sy - 9, sx + 9, sy + 9, star)
-    for p in (((52, 52), (44, 34)), ((44, 34), (54, 24)), ((108, 50), (116, 66))):
-        c.line(*p[0], *p[1], "light")
-    c.poly([(62, 87), (98, 87), (106, 96), (54, 96)], lambda x, y: (
-        "=" if y < 89.5 else "#", "gold" if y < 89.5 else "brown"))
-    for k in range(10):
-        m = _mix(k, 61, 7051)
-        f = (t * 0.3 + (m >> 8) % 100 / 100.0) % 1.0
-        a = m % 628 / 100.0
-        c.put(80 + math.cos(a) * (40 + 36 * f), 46 + math.sin(a) * (34 + 22 * f),
-              "+" if f < 0.5 else ".", "cream")
+        lit = abs(x - mid + half * 0.4) < 1.2
+        return ("|" if int(x * 2 + y) % 3 else ")"), (
+            "leaf" if lit else "pine" if int(y) % 4 else "brown")
+    c.area(8, 3, 36, 100, cypress)
 
 
-def _lcd(level):
-    """A grey of an old four-green screen: 0 the darkest."""
-    return "#%+."[level], ("lcd0", "lcd1", "lcd2", "lcd3")[level]
-
-
-def art_grass(c, t):
-    """A path out of town, in four greens. Something is in the grass."""
-    def q(x, y):
-        return math.floor(x / 2.5) * 2.5 + 1.2, math.floor(y / 2.5) * 2.5 + 1.2
-
-    def ground(x, y):
-        x, y = q(x, y)
-        if y < 34:
-            return _lcd(3)[0] if (int(x) + int(y)) % 9 else " ", "lcd3"
-        path = abs(x - 78 - 16 * math.sin(y / 17.0)) < 5 + (y - 34) * 0.16
-        if path:
-            return ("." if (int(x * 3) + int(y * 5)) % 11 else ",", "lcd3")
-        return (":" if (int(x) * 3 + int(y) * 7) % 5 else "-", "lcd1")
-    c.area(0, 0, 160, 100, ground)
-    for k in range(13):                         # trees along the back
-        tx, r = 4 + k * 13.0, 7 + _mix(k, 2, 7061) % 3
-
-        def tree(x, y, tx=tx, r=r):
-            x, y = q(x, y)
-            d = math.hypot(x - tx, (y - 27) * 1.05)
-            if d < r:
-                return _lcd(0 if x > tx + r * 0.35 or y > 31 else 1)
-            return ("#", "lcd0") if abs(x - tx) < 2.2 and 30 < y < 41 else None
-        c.area(tx - 14, 12, tx + 14, 42, tree)
-    c.poly([(112, 44), (132, 30), (152, 44)], lambda x, y: (
-        "=" if int(y) % 4 < 2 else "#", "lcd1"))   # a house
-    c.area(115, 44, 149, 60, lambda x, y: (
-        " ", "lcd3") if 128 < x < 136 and y > 50 else (
-        ("#", "lcd0") if abs(x - 121) < 3.2 and 47 < y < 53 or abs(x - 143) < 3.2 and
-        47 < y < 53 else ("H" if int(y) % 5 else "=", "lcd3")))
-    c.area(40, 60, 44, 70, c.flat("|", "lcd0"))         # a sign
-    c.area(30, 52, 54, 61, lambda x, y: ("=" if 53.5 < y < 59 and 33 < x < 51
-                                         and int(y) % 3 else "#", "lcd0" if not (
-                                         53.5 < y < 59 and 33 < x < 51 and int(y) % 3)
-                                         else "lcd2"))
-    for gx0, gy0, w, h in ((4, 70, 60, 30), (104, 66, 54, 34)):
-        for gy in range(h // 5):
-            for gx in range(w // 6):
-                x, y = gx0 + gx * 6 + (gy % 2) * 3, gy0 + gy * 5
-                stir = (abs(x - 124) < 9 and abs(y - 83) < 7
-                        and math.sin(t * 9) > 0.2 and (t % 5.0) < 1.6)
-                for k, (dx, dy, g) in enumerate(((-2, 2, "\\"), (0, 0, "|"), (2, 2, "/"),
-                                                 (-1, 4, "\\"), (1, 4, "/"))):
-                    c.put(x + dx + (1.5 if stir else 0), y + dy, g,
-                          "lcd2" if (k + gx - gy - int(t * 1.5)) % 5 else "lcd3")
-    if t % 5.0 < 1.6:                           # two lights, and then not
-        c.put(122, 82, "o", "lcd3")
-        c.put(127, 82, "o", "lcd3")
-        c.words(125, 62, "!", "lcd0")
-
-
-def art_goldsilver(c, t):
-    """The same shore at noon and at midnight."""
-    def sky(x, y):
-        day = x + 6 * math.sin(y / 9.0) < 80
-        if day:
-            d = math.hypot(x - 34, y - 26)
-            ray = math.sin(math.atan2(y - 26, x - 34) * 12 + t * 0.4) > 0.2
-            return ("@", "cream") if d < 12 else (
-                0.62 - d * 0.004 - (0 if ray else 0.22), "gold" if ray else "amber")
-        d = math.hypot(x - 126, y - 25)
-        if d < 11:
-            return ("@" if math.hypot(x - 122, y - 22) > 3 else "o"), "white"
-        return (0.34 - d * 0.004, "light") if d < 30 else (
-            ("." if (int(x * 2) * 5 + int(y) * 3) % 13 == 0 else " "), "grey")
-    c.area(0, 0, 160, 70, sky)
-    c.stars(30, 71, 2, 50, t, ("light", "ice"))
-    for k in range(30):                         # no stars by day
-        m = _mix(k, 71, 7001)
-        x, y = m % 1600 / 10.0, 2 + (m >> 11) % 1000 / 1000.0 * 48
-        if x < 76:
-            got = sky(x, y)
-            c.put(x, y, got[0] if isinstance(got[0], str)
-                  else MUS_RAMP[int(got[0] * 10)], got[1])
+def art_wave(c, t):
+    """Katsushika Hokusai, The Great Wave off Kanagawa (c. 1831)."""
+    c.area(0, 0, 147, 100, lambda x, y: (
+        (":" if _blot(x, y, 7211, 0.5) > 0.88 else "."),
+        "cream" if y < 46 or _blot(x, y, 7213) > 0.5 else "tan"))
+    for k in range(5):                          # the clouds, in bands
+        cy = 12 + k * 6
+        c.area(70 + k * 9, cy, 140 - k * 4, cy + 1.6, c.flat("~", "grey"))
+    c.poly([(82, 76), (96, 58), (100, 58), (114, 76)], lambda x, y: (
+        ("#", "white") if y < 61 + 1.8 * math.sin(x * 1.3) else ("%", "royal")))
 
     def sea(x, y):
-        day = x + 6 * math.sin(y / 9.0) < 80
-        s = math.sin(x * 0.5 + y * 1.3 + t * 1.4) + math.sin(x * 0.21 - y * 2 + t)
-        gx = 34 if day else 126
-        path = abs(x - gx) < 4 + (y - 70) * 0.45
-        if path and s > -0.4:
-            return ("=" if s > 0.5 else "~"), "cream" if day else "white"
-        return ("~" if s > 0.6 else "-" if s > -0.2 else " "), (
-            "gold" if s > 1 else "rust") if day else ("grey" if s > 1 else "dim")
-    c.area(0, 70, 160, 100, sea)
-    # A tower of five roofs, on the line between them.
+        # The great one from the left, rising to its crest and curling over right.
+        crest = (74 - 64 * math.exp(-((x - 46) / 24.0) ** 2)
+                 - 8 * math.exp(-((x - 10) / 14.0) ** 2))
+        hollow = math.hypot((x - 72) / 1.1, (y - 40) * 1.05) < 17 and x > 58
+        small = 84 - 18 * math.exp(-((x - 118) / 9.0) ** 2)
+        top = min(crest, small, 74 + 3 * math.sin(x * 0.4 + t))
+        if y < top or hollow:
+            return None
+        stripe = math.sin(x * 0.55 + y * 0.9 - t * 1.2)
+        if y - top < 3.0:
+            return ("@" if stripe > 0 else "o"), "white"
+        if stripe > 0.7:
+            return "~", "sky"
+        return ("#" if stripe > -0.2 else "%"), "navy" if y > 84 else "royal"
+    c.area(0, 6, 147, 100, sea)
+    for k in range(30):                         # its claws, coming over
+        a = -2.7 + k * 0.08
+        r = 18.0 + 1.6 * math.sin(k * 1.7)
+        x, y = 72 + math.cos(a) * r * 1.1, 40 + math.sin(a) * r / 1.05
+        if x > 54:
+            c.put(x, y, "C" if k % 3 else "@", "white")
+            if k % 2:
+                c.put(x + math.cos(a + 0.6) * 3, y + math.sin(a + 0.6) * 3, "o", "white")
+    for k in range(22):                         # the spray, falling
+        m = _mix(k, 9, 7215)
+        f = (t * 0.2 + (m % 100) / 100.0) % 1.0
+        c.put(76 + (m >> 7) % 22 + f * 4, 20 + f * 28, ".", "white")
+    for bx, by, a in ((30, 72, 0.4), (94, 80, -0.15), (118, 88, 0.1)):   # the boats
+        for s in range(-11, 12):
+            c.put(bx + s, by + s * a * 0.4, "=", "tan")
+        for s in range(-7, 8, 3):
+            c.put(bx + s, by - 1.6 + s * a * 0.4, "o", "cream")
+
+
+def art_mona(c, t):
+    """Leonardo da Vinci, Mona Lisa (c. 1503-1519)."""
+    def land(x, y):
+        n = _blot(x, y, 7223, 0.6)
+        if y < 26 + 5 * math.sin(x / 9.0):
+            mist = math.sin(x * 0.2 - t * 0.3 + y * 0.4) > 0.6     # drifting
+            return (":" if n > 0.7 or mist else "."), "sky" if y < 14 or mist else "teal"
+        road = abs(x - 11 - 4 * math.sin(y / 7.0)) < 1.5 and y > 36
+        bridge = 56 < x < 67 and abs(y - 44) < 1.1
+        if road or bridge:
+            return ("=" if bridge else ":"), "tan"
+        return ("+" if n > 0.66 else ":" if n > 0.3 else "."), (
+            "teal" if y < 40 else "olive" if n > 0.5 else "pine")
+    c.area(0, 0, 69, 100, land)
+
+    def body(x, y):                             # dark, in a pyramid, a neckline
+        half = 8 + (y - 46) * 0.9
+        if y < 46 or abs(x - 35) > half:
+            return None
+        if y < 60 and abs(x - 35) < 9.5 - (y - 46) * 0.3:
+            return _skin(0.72 - abs(x - 35) * 0.03)
+        fold = math.sin(x * 0.9 + y * 0.3) > 0.6
+        return ("%" if fold else "#"), "olive" if fold else "umber"
+    c.area(0, 46, 69, 100, body)
+
+    def hands(x, y):
+        for hx, hy, rx, ry in ((37, 86, 11, 4.0), (46, 82, 9, 3.8)):
+            if ((x - hx) / rx) ** 2 + ((y - hy) / ry) ** 2 < 1.0:
+                return _skin(0.75 - (y - hy) / ry * 0.15)
+        return None
+    c.area(24, 76, 58, 92, hands)
+
+    def head(x, y):
+        u, v = (x - 35) / 9.5, (y - 31) / 12.5
+        if u * u + v * v < 1.0:
+            if abs(v + 0.15) < 0.09 and 0.18 < abs(u) < 0.55:
+                return "-", "umber"             # her eyes
+            if abs(v - 0.5) < 0.08 and abs(u) < 0.3:
+                return "~", "rust"              # and that smile
+            return _skin(0.82 - 0.3 * max(0.0, u + 0.2) - 0.12 * max(0.0, v))
+        r = math.hypot((x - 35) / 13.0, (y - 34) / 17.5)
+        if r < 1.0 and (abs(x - 35) > 8 or y < 22):
+            return ("|" if int(x * 3) % 2 else ")"), "dark" if r < 0.85 else "umber"
+        return None
+    c.area(18, 12, 52, 56, head)
+    c.area(0, 90, 18, 100, c.flat("=", "brown"))   # the arm of her chair
+
+
+def art_pearl(c, t):
+    """Johannes Vermeer, Girl with a Pearl Earring (c. 1665)."""
+    c.area(0, 0, 88, 100, lambda x, y: (
+        "." if _blot(x, y, 7231, 0.5) > 0.94 else " ", "dark"))
+
+    def her(x, y):
+        # Turned to you over her shoulder, the light from the left.
+        u, v = (x - 44) / 17.0, (y - 54) / 21.0
+        if u * u + v * v < 1.0 and y > 38:
+            if abs(v + 0.02) < 0.07 and (abs(u + 0.34) < 0.14 or abs(u - 0.24) < 0.1):
+                return "@", "umber"             # her eyes
+            if abs(v - 0.6) < 0.08 and -0.28 < u < 0.14:
+                return "=", "red"               # her mouth, a little open
+            if abs(u + 0.02) < 0.06 and 0.05 < v < 0.38:
+                return "|", "peach"
+            return _skin(0.85 - 0.6 * max(0.0, u + 0.05) - 0.1 * abs(v))
+        return None
+    c.area(26, 32, 62, 76, her)
+
+    def turban(x, y):
+        u, v = (x - 45) / 20.0, (y - 36) / 14.0
+        if u * u + v * v < 1.0 and y < 46 - 5 * u:
+            band = int((y - 22) / 3.0 + u * 2) % 2
+            return ("#" if band else "="), (
+                "royal" if u < 0.25 else "blue" if band else "navy")
+        return None
+    c.area(24, 20, 66, 48, turban)
+    c.area(23, 42, 31, 46, c.flat("=", "gold"))         # the yellow band at the edge
+
+    def cloth(x, y):                            # the yellow falling from it
+        mid = 63 + (y - 26) * 0.16 + 1.5 * math.sin(y / 5.0 + t * 0.4)
+        w = 4.0 + (y - 26) * 0.05
+        if 26 < y < 70 and abs(x - mid) < w:
+            return ("#" if int(x * 2) % 3 else "%"), "gold" if x < mid else "amber"
+        return None
+    c.area(54, 24, 78, 72, cloth)
+
+    def coat(x, y):
+        top = 76 + (x - 20) * 0.12
+        if y < top or not 10 < x < 84:
+            return None
+        if y < top + 3.5 and 28 < x < 54:
+            return "=", "white"                  # the collar
+        return ("#" if _blot(x, y, 7233) > 0.3 else "%"), "ochre" if x < 46 else "brown"
+    c.area(10, 74, 88, 100, coat)
+    glint = 1 if math.sin(t * 1.5) > 0.6 else 0
+    c.ell(31, 72, 2.8, 2.6, lambda u, v: (("@" if u + v < -0.2 + glint else "O"),
+                                          "white" if u + v < 0 else "light"))
+
+
+def art_scream(c, t):
+    """Edvard Munch, The Scream (1893)."""
+    def sky(x, y):
+        w = math.sin(y * 0.55 + 3 * math.sin(x * 0.07 + t * 0.4))
+        return "~" if w > 0 else "-", ("red" if w > 0.6 else "orange" if w > 0.0
+                                       else "amber" if w > -0.6 else "yellow")
+    c.area(0, 0, 81, 42, sky)
+
+    def fjord(x, y):
+        a = math.sin(x * 0.12 + y * 0.18 + 1.5 * math.sin(y * 0.2 + t * 0.3))
+        land = x > 50 + (y - 40) * 0.4 + 6 * math.sin(y / 6.0)
+        if land:
+            return ("~" if a > 0 else ")"), "olive" if a > 0 else "pine"
+        return ("~" if a > 0 else ")"), "navy" if a > 0.4 else "royal"
+    c.area(0, 36, 81, 100, fjord)
+
+    def bridge(x, y):
+        # From high on the left down to the bottom right corner, and you on it.
+        rail = 38 + x * 0.78
+        if y < rail - 1.6:
+            return None
+        if abs(y - rail) < 1.6:
+            return "=", "rust"
+        k = (y - rail) / max(1.0, 100 - rail)
+        return ("/" if int(x - y * 0.7) % 4 else "#"), "amber" if k < 0.5 else "rust"
+    c.area(0, 34, 81, 100, bridge)
+    for k in range(int(36 / 2.4)):              # the uprights of the rail
+        x = 2 + k * 5.4
+        c.line(x, 38 + x * 0.78, x, 38 + x * 0.78 + 5.0, "rust", "|")
+    for fx in (8, 15):                          # two, walking on behind
+        fy = 34 + fx * 0.78
+        c.area(fx - 1.6, fy - 12, fx + 1.6, fy, c.flat("#", "dim"))
+        c.area(fx - 2.6, fy - 13, fx + 2.6, fy - 12, c.flat("=", "dim"))
+
+    def figure(x, y):
+        if 70 < y < 100 and abs(x - 44 - (y - 70) * 0.18 + 3 * math.sin(y / 7.0)) \
+                < 7 + (y - 70) * 0.1:
+            return ("|" if int(x) % 3 else ")"), "plum"
+        u, v = (x - 42) / 8.0, (y - 58) / 12.0
+        if u * u + v * v < 1.0:
+            if abs(v + 0.08) < 0.13 and abs(abs(u) - 0.38) < 0.14:
+                return "O", "umber"             # the eyes
+            if 0.3 < v < 0.78 and abs(u) < 0.2:
+                return "0", "umber"             # and the mouth
+            return _skin(0.7 if u < 0.2 else 0.5)
+        for hx in (32.5, 51.5):                 # hands to the face
+            if abs(x - hx) < 2.4 and 52 < y < 76:
+                return _skin(0.5)
+        return None
+    c.area(26, 44, 64, 100, figure)
+
+
+def art_sunflowers(c, t):
+    """Vincent van Gogh, Sunflowers (1888)."""
+    c.area(0, 0, 79, 78, lambda x, y: (
+        ("." if _blot(x, y, 7241, 0.8) > 0.4 else " "), "yellow"))
+    c.area(0, 78, 79, 100, lambda x, y: ("=" if y < 79.6 else "-", "amber" if y > 80
+                                         else "royal"))
+
+    def vase(x, y):
+        half = 13 - abs(y - 82) * 0.18 if y > 66 else 10
+        if not 62 < y < 96 or abs(x - 40) > half:
+            return None
+        if abs(y - 72) < 1.0:
+            return "=", "royal"
+        return 0.7 - (x - 40) / half * 0.3, "amber" if x < 40 else "ochre"
+    c.area(24, 60, 56, 98, vase)
+    heads = ((22, 15, 10), (48, 12, 9), (66, 28, 8.5), (14, 38, 8.5), (38, 34, 10.5),
+             (58, 48, 9), (26, 56, 8), (46, 58, 7.5), (70, 60, 6.5))
+    for k, (hx, hy, r) in enumerate(heads):
+        c.line(hx, hy + r * 0.6, 40 + (hx - 40) * 0.2, 64, "leaf")
+    for k, (hx, hy, r) in enumerate(heads):
+        sway = math.sin(t * 0.7 + k) * 0.5
+        seeds = 0.42 if k % 4 != 1 else 0.7
+
+        def flower(x, y, hx=hx + sway, hy=hy, r=r, k=k, seeds=seeds):
+            d = math.hypot(x - hx, (y - hy) * 1.15)
+            a = math.atan2(y - hy, x - hx)
+            if d < r * seeds:
+                return ("@" if _blot(x, y, 7245 + k) > 0.5 else "o"), (
+                    "umber" if d < r * seeds * 0.6 else "rust")
+            petal = r * (0.78 + 0.22 * math.cos(a * (11 + k % 3)))
+            if d < petal:
+                return "#", "amber" if math.cos(a * 11) > 0.2 else "orange"
+            return None
+        c.area(hx - r - 1, hy - r - 1, hx + r + 1, hy + r + 1, flower)
+
+
+def art_kiss(c, t):
+    """Gustav Klimt, The Kiss (1907-1908)."""
+    def flecks(x, y):                           # gold leaf, catching the light
+        n = _blot(x, y, 7251, 0.6)
+        glint = math.sin(t * 1.3 + n * 40.0) > 0.92
+        return (("*" if glint else "." if n > 0.8 else ":" if _blot(x, y, 7253) > 0.93
+                 else " "), "cream" if glint else "gold" if _blot(x, y, 7255) > 0.5
+                else "ochre")
+    c.area(0, 0, 100, 100, flecks)
+
+    def meadow(x, y):
+        top = 78 + (x - 20) * 0.25 if x > 20 else 78
+        if y < top:
+            return None
+        n = _blot(x, y, 7257, 0.7)
+        return ("*" if n > 0.82 else "o" if n > 0.7 else ","), (
+            "hot" if n > 0.9 else "sky" if n > 0.82 else "yellow" if n > 0.7 else "leaf")
+    c.area(0, 70, 100, 100, meadow)
+
+    def cloak(x, y):                            # the two of them, one gold shape
+        half = 10 + (y - 14) * 0.2 if y < 70 else 24 - (y - 70) * 0.35
+        mid = 52 - (y - 14) * 0.05
+        if not 12 < y < 90 or abs(x - mid) > half:
+            return None
+        if x > mid - 2 and y < 76:
+            # His: black and white oblongs on gold.
+            q = (int(x / 3.2) * 7 + int(y / 5.5) * 3) % 5
+            return ("#", "dim") if q == 0 else ("#", "white") if q == 1 else (
+                ("+" if _blot(x, y, 7259) > 0.5 else "#"), "gold")
+        # Hers: circles of colour, flowers.
+        q = math.sin(x * 1.3) * math.sin(y * 1.1)
+        return ("O" if q > 0.55 else "o" if q > 0.2 else "+"), (
+            "hot" if q > 0.75 else "sky" if q > 0.55 else "amber" if q > 0.2 else "gold")
+    c.area(20, 10, 80, 92, cloak)
+    c.ell(56, 21, 8.0, 7.5,                     # his hair
+          lambda u, v: ("@" if u + v < 0.6 else "%", "dark"))
+    c.ell(51, 27, 4.5, 4.0, lambda u, v: _skin(0.6 - u * 0.2))     # his cheek, to hers
+    for k in range(7):
+        c.put(50 + k * 2, 15 + (k % 2), "%", "leaf")    # the ivy in it
+    c.ell(44, 35, 8.0, 7.5, lambda u, v: (               # her face, turned up, eyes shut
+        ("-", "umber") if abs(v + 0.1) < 0.1 and 0.15 < abs(u) < 0.6 else
+        ("~", "rose") if abs(v - 0.55) < 0.12 and abs(u) < 0.3 else
+        _skin(0.8 - u * 0.2)))
+    c.area(37, 31, 40, 38, c.flat("%", "rust"))           # her hair, the flowers in it
     for k in range(5):
-        w, y = 25 - k * 3.6, 64 - k * 11.5
-        c.area(80 - w * 0.62, y - 6, 80 + w * 0.62, y + 6, lambda x, y_, w=w: (
-            ("H" if int(x) % 7 < 2 else ":"), ("tan" if x < 80 else "grey")))
-        c.poly([(80 - w, y - 4.5), (80 - w * 0.55, y - 10), (80 + w * 0.55, y - 10),
-                (80 + w, y - 4.5)], lambda x, y_: ("=" if int(y_) % 3 else "#",
-                                                   "gold" if x < 80 else "light"))
-        c.put(80 - w, y - 6.5, "\\", "cream")
-        c.put(80 + w, y - 6.5, "/", "white")
-    c.line(80, 2, 80, 9, "cream", "|")
-    c.put(80, 1, "@", "white" if math.sin(t * 3) > 0 else "gold")
-    c.poly([(46, 70), (54, 64), (106, 64), (114, 70)], c.flat("%", "pine"))
-    for k in range(2):                          # two feathers, coming down
-        f = (t * 0.07 + k * 0.5) % 1.0
-        fx = (28 if k == 0 else 132) + math.sin(t * 1.1 + k * 2) * 12
-        fy, a = 4 + f * 62, math.sin(t * 1.1 + k * 2 + 1.2) * 0.7
-        for s in range(-6, 7):
-            x, y = fx + math.cos(a) * s, fy + math.sin(a) * s * 0.8
-            wd = 2.4 * (1 - abs(s) / 7.0)
-            for o in (-wd, 0, wd):
-                c.put(x - math.sin(a) * o, y + math.cos(a) * o, "/" if o else "=",
-                      ("orange", "white")[k] if o else ("red", "sky")[k])
+        c.put(38 + k * 1.6, 28 + (k % 2), "*", ("hot", "white", "sky")[k % 3])
+    c.area(30, 84, 40, 88, c.flat("=", "peach"))          # her feet, at the edge
 
 
-def art_landsea(c, t):
-    """A mountain on fire, the sea stood up, and where they meet."""
-    def sky(x, y):
-        m = 80 + 10 * math.sin(y / 11.0 + 1)
-        if x < m:
-            n = _rough(x * 0.8 + y * 0.5 - t * 2, 81, 9)
-            return 0.12 + 0.35 * n, "wine" if n < 0.6 else "rust"
-        n = _rough(x - y * 0.7 + t * 5, 83, 7)
-        return 0.1 + 0.3 * n, "navy" if n < 0.55 else "royal"
-    c.area(0, 0, 160, 100, sky)
+def art_wanderer(c, t):
+    """Caspar David Friedrich, Wanderer above the Sea of Fog (c. 1818)."""
+    c.area(0, 0, 79, 52, lambda x, y: (
+        (":" if _blot(x, y, 7261, 0.5) > 0.6 else "."),
+        "white" if math.sin(x * 0.08 + y * 0.2 + t * 0.1) > 0.3 else "ice"))
+    for px, py, w, colour in ((14, 34, 18, "grey"), (64, 28, 16, "lilac"),
+                              (44, 40, 11, "grey")):
+        c.poly([(px - w, 52), (px, py), (px + w, 52)], c.flat("^", colour))
 
-    def peak(x, y):
-        half = 5 + (y - 34) * 0.78 + 3 * _rough(y, 85, 6)
-        if y < 34 or abs(x - 34) > half:
-            return None
-        crack = abs(x - 34 - 7 * math.sin(y / 7.0)) < 2.0 + 0.02 * (y - 34)
-        if crack:
-            f = math.sin(y * 0.5 - t * 3)
-            return "@" if f > 0 else "#", "yellow" if f > 0.4 else "orange"
-        s = (x - 34) / half
-        return 0.62 - 0.3 * s + 0.12 * _rough(x * 2 + y, 87, 3), (
-            "rust" if s < -0.5 else "brown" if s < 0.3 else "dark")
-    c.area(0, 34, 82, 100, peak)
-    for k in range(34):                         # what it throws
-        m = _mix(k, 89, 7071)
-        f = (t * (0.25 + (m & 7) * 0.02) + (m >> 5) % 100 / 100.0) % 1.0
-        vx = ((m >> 12) % 100 - 50) * 0.9
-        x, y = 34 + vx * f, 34 - 62 * f + 74 * f * f
-        c.put(x, y, "@" if f < 0.3 else "*" if f < 0.6 else "'",
-              ("cream", "yellow", "orange", "orange", "red")[min(4, int(f * 5))])
+    def fog(x, y):
+        drift = math.sin(x * 0.11 + y * 0.3 + t * 0.35)
+        return ("~" if drift > 0.3 else "-" if drift > -0.4 else " "), (
+            "white" if drift > 0.6 else "light")
+    c.area(0, 44, 79, 100, fog)
+    for rx, ry, w in ((8, 56, 7), (66, 58, 8), (22, 66, 5), (58, 70, 6)):   # crags in it
+        c.poly([(rx - w, ry + 6), (rx - w * 0.3, ry - 2), (rx + w * 0.2, ry - 4),
+                (rx + w, ry + 6)], lambda x, y: ("#" if _blot(x, y, 7263) > 0.3 else "%",
+                                                 "dim"))
+    c.poly([(8, 100), (20, 76), (32, 70), (40, 66), (50, 68), (62, 78), (74, 100)],
+           lambda x, y: ("#" if _blot(x, y, 7265) > 0.4 else "%", "dim"))
 
-    def wave(x, y):
-        # A great wave coming over from the right.
-        crest = (82 - 62 * math.exp(-((x - 126) / 22.0) ** 2)
-                 - 3 * math.sin(x * 0.3 + t * 2))
-        hollow = math.hypot((x - 104) / 1.15, y - 49) < 20
-        if y < crest or (hollow and x < 124):
-            return None
-        s = math.sin(x * 0.28 + y * 0.45 - t * 2.2)
-        if y - crest < 4:
-            return "@" if s > 0 else "O", "white"
-        return 0.5 + 0.28 * s, "ice" if s > 0.75 else "cyan" if s > 0.35 else (
-            "blue" if s > -0.4 else "royal")
-    c.area(70, 10, 160, 100, wave)
-    for k in range(26):
-        a = -2.6 + k * 0.13                     # the curl of it, in foam
-        r = 19.5 + 1.5 * math.sin(k * 2 + t * 3)
-        c.put(104 + math.cos(a) * r * 1.15, 49 + math.sin(a) * r, "@", "white")
-    for k in range(26):
-        m = _mix(k, 93, 7073)
-        y = (t * 60 + (m >> 8) % 100) % 100
-        c.put(88 + m % 72 - y * 0.25, y, "/", "sky")
-
-    def light(x, y):                            # and a green one between, high up
-        a = abs(x - 82 - 9 * math.sin(y / 8.0 + t * 0.8))
-        w = 5.5 * (1 - abs(y - 26) / 30.0)
-        return (0.9 - a / max(0.1, w) * 0.6, "lime" if a < w * 0.5 else "green") \
-            if a < w else None
-    c.area(60, 0, 104, 56, light)
+    def man(x, y):                              # from behind, looking out
+        if math.hypot(x - 41, (y - 33) * 1.15) < 4.4:
+            return "%", "rust"                  # his hair, red in the wind
+        half = 6.2 - (y - 38) * 0.08 if y < 56 else 4.2
+        if 37 < y < 62 and abs(x - 41) < half:
+            return ("#" if int(x) % 3 else "|"), "pine"
+        for lx in (38.2, 44):
+            if 56 < y < 70 and abs(x - lx) < 1.5:
+                return "|", "dark"
+        if 44 < y < 70 and abs(x - 49 - (y - 44) * 0.25) < 0.8:
+            return "/", "tan"                   # his stick
+        return None
+    c.area(30, 27, 58, 72, man)
 
 
-def art_peak(c, t):
-    """Snow on a mountain, and in a lake the mountain again."""
-    def sky(x, y):
-        f = y / 62.0
-        return (0.08 + 0.2 * f if (int(x * 2) + int(y * 3)) % 3 else 0.1), (
-            "navy" if f < 0.35 else "royal" if f < 0.65 else
-            "violet" if f < 0.85 else "pink")
-    c.area(0, 0, 160, 62, sky)
-    c.stars(34, 97, 0, 34, t, ("white", "ice", "light"))
-
-    def mount(x, y):
-        # nearest drawn last, so it is the one that shows
-        hit = None
-        for px, top, slope, back in ((36, 33, 1.15, 1), (132, 28, 1.0, 1),
-                                     (80, 6, 0.92, 0)):
-            e = top + abs(x - px) * slope + 5 * _rough(x, px, 5)
-            if y > e:
-                left = x < px + 5 * math.sin(y / 5.0)
-                snow = y < top + (14 if back else 30) + 12 * _rough(x * 1.4, 99 + px, 4)
-                if snow:
-                    hit = (0.92 if left else 0.5), "white" if left else "sky"
-                else:
-                    hit = (0.55 if left else 0.35), (
-                        ("sea" if left else "teal") if not back else
-                        ("violet" if left else "plum"))
-        return hit
-    c.area(0, 0, 160, 62, mount)
-
-    def lake(x, y):
-        wob = math.sin(y * 1.7 + t * 1.6) * (0.6 + (y - 62) * 0.06)
-        my = 62 - (y - 62) * 1.45
-        got = mount(x + wob, my) if my > 0 else None
-        if math.sin(y * 2.3 + x * 0.15 + t) > 0.86:
-            return "-", "ice"
-        if got is None:
-            return (0.12, "royal")
-        return min(0.6, got[0] * 0.6), {"white": "light", "sky": "blue", "sea": "teal",
-                                        "teal": "navy", "violet": "plum",
-                                        "plum": "navy"}[got[1]]
-    c.area(0, 62, 160, 100, lake)
-    for k in range(38):
-        x = 2 + k * 4.2
-        h = 3 + _mix(k, 5, 7081) % 6 + (6 if x < 30 or x > 132 else 0)
-        c.poly([(x - 2.6, 63), (x, 63 - h), (x + 2.6, 63)], c.flat("^", "pine"))
-    # High in it, a cut stone and a round one.
-    gx, gy = 28, 17
-
-    def stone(x, y):
-        u, v = (x - gx) / 11.0, (y - gy) / 11.0
-        if v < -0.55 or v > 1.0 or abs(u) > (1.0 if v < -0.1 else 1.0 - (v + 0.1) / 1.1):
-            return None
-        facet = int((u + 1) * 2.5) + (0 if v < -0.1 else 3)
-        glint = (facet + int(t * 2)) % 6
-        return ("#", "white") if glint == 0 else (0.5 + 0.08 * (facet % 4), (
-            "cyan" if facet % 2 else "sky"))
-    c.area(gx - 12, gy - 8, gx + 12, gy + 12, stone)
-    c.ell(132, 17, 8.5, 8.5, lambda u, v: (
-        0.95 - 0.45 * math.hypot(u + 0.35, v + 0.35), "white" if u + v < -0.5 else (
-            "pink" if u + v < 0.5 else "lilac")))
-    for k in range(30):
-        m = _mix(k, 7, 7083)
-        y = (t * (4 + m % 5) + (m >> 8) % 62) % 62
-        c.put((m >> 4) % 160 + math.sin(t + k) * 3, y, "*" if m & 1 else ".", "white")
+def art_watch(c, t):
+    """Rembrandt van Rijn, The Night Watch (1642)."""
+    c.area(0, 0, 120, 100, lambda x, y: (
+        ("." if _blot(x, y, 7271, 0.6) > 0.75 else " "), "umber"))
+    c.area(42, 4, 102, 60, lambda x, y: (           # the arch, behind
+        ("|" if int(x) % 12 < 1.5 else ":" if _blot(x, y, 7273) > 0.8 else " "),
+        "brown"))
+    for k in range(9):                              # pikes and lances, at angles
+        m = _mix(k, 5, 7275)
+        x0 = 20 + k * 10 + m % 6
+        c.line(x0, 70, x0 - 18 + (m >> 5) % 30, 4 + (m >> 9) % 20, "tan")
+    flap = 2.0 * math.sin(t * 0.9)
+    c.poly([(14, 14), (36, 6 + flap), (40, 26 + flap), (18, 32)],      # the flag
+           lambda x, y: ("%" if _blot(x, y, 7277) > 0.4 else "#",
+                         "royal" if x < 27 else "ochre"))
+    crowd = ((8, 56, "brown"), (18, 50, "umber"), (28, 54, "dark"), (90, 52, "brown"),
+             (100, 56, "umber"), (110, 50, "dark"), (82, 58, "dark"), (38, 50, "dark"))
+    for fx, fy, colour in crowd:                    # the company, in the dark
+        c.area(fx - 4, fy, fx + 4, 96, lambda x, y, colour=colour: (
+            "#" if _blot(x, y, 7279) > 0.35 else "%", colour))
+        c.ell(fx, fy - 3, 2.6, 3.2, lambda u, v: _skin(0.5 - u * 0.2))
+        c.poly([(fx - 5, fy - 5), (fx, fy - 9), (fx + 5, fy - 5)], c.flat("=", "dim"))
+    # The girl, lit up, on the left; the captain in black and red; his lieutenant in
+    # gold beside him.
+    c.area(32, 60, 40, 84, lambda x, y: (
+        "@" if _blot(x, y, 7281) > 0.3 else "o", "yellow"))
+    c.ell(36, 56, 3.0, 3.6, c.flat("o", "cream"))
+    c.area(50, 46, 62, 96, lambda x, y: (
+        ("=" if abs(y - 62 - (x - 50) * 0.5) < 1.5 else "#"),
+        "red" if abs(y - 62 - (x - 50) * 0.5) < 1.5 else "dim"))
+    c.area(51, 44, 61, 47, c.flat("=", "white"))       # his collar
+    c.ell(56, 40, 3.4, 4.0, lambda u, v: _skin(0.8 - u * 0.3))
+    c.poly([(48, 36), (56, 30), (64, 36)], c.flat("=", "dim"))
+    c.area(64, 50, 74, 96, lambda x, y: ("#" if _blot(x, y, 7283) > 0.3 else "%",
+                                         "cream" if x < 69 else "gold"))
+    c.ell(69, 45, 3.0, 3.6, lambda u, v: _skin(0.8 - u * 0.3))
+    c.poly([(63, 42), (69, 36), (75, 42)], c.flat("=", "cream"))
+    c.ell(104, 82, 6, 5, lambda u, v: ("=" if abs(v) < 0.3 else "#", "rust"))   # a drum
+    c.area(0, 96, 120, 100, c.flat("_", "brown"))
 
 
-def art_tune(c, t):
-    """A clay flute in a field, and the tune it remembers."""
-    def sky(x, y):
-        f = y / 66.0
-        n = (_rough(x + t * 0.8 + 9 * math.sin(y / 6.0), 101, 17)
-             + _rough(y * 2.2 + 5 * math.sin(x / 13.0), 103, 8)) * 0.5
-        if n > 0.66 and f < 0.75:
-            return 0.45 + n * 0.4, "white" if n > 0.74 else "ice"
-        return 0.16 + 0.16 * f, "royal" if f < 0.3 else "blue" if f < 0.6 else "sky"
-    c.area(0, 0, 160, 66, sky)
-    c.area(0, 50, 160, 70, lambda x, y: (0.4, "teal")
-           if y > 64 - 11 * _rough(x, 105, 19) else None)
-    c.area(0, 64, 160, 100, lambda x, y: (
-        ("|" if (int(x * 3) * 7 + int(y * 2) * 5) % 4 == 0 else "," if int(x * 2 + y) % 3
-         else "'"),
-        ("lime" if math.sin(x * 0.12 + y * .3 - t * 1.5) > 0.55 else "leaf"
-         if (int(x) + int(y)) % 3 else "green")))
-    # An old tree on the hill, and its shade.
-    c.poly([(134, 70), (138, 46), (143, 46), (148, 70)], c.flat("|", "brown"))
-    for dx, dy, r in ((0, 0, 15), (-13, 6, 10), (12, 5, 11), (3, -9, 10)):
-        c.ell(140 + dx, 34 + dy, r, r * 0.8, lambda u, v: (
-            0.5 + 0.3 * _rough((u + v) * 9 + 20, 107, 2) - 0.2 * (u + v > 0.4),
-            "lime" if u + v < -0.7 else "green" if u + v < 0.4 else "pine"))
+def art_jatte(c, t):
+    """Georges Seurat, A Sunday on La Grande Jatte (1884-1886): in dots, as it is."""
+    def dots(x, y):
+        n = _blot(x, y, 7291)
+        river = x > 104 - y * 0.25 and y > 18
+        if y < 14:
+            base = ("sky", "white", "ice")
+        elif river:
+            base = ("blue", "sky", "royal")
+        elif y < 46 and (x < 104 - y * 0.25):
+            base = ("pine", "leaf", "green")     # the shade under the trees
+        elif _blot(x, y, 7293, 0.25) > 0.55:
+            base = ("leaf", "lime", "yellow")    # and the sun on the grass
+        else:
+            base = ("green", "pine", "leaf")
+        return ("." if n > 0.6 else ":" if n > 0.25 else "o"), base[int(n * 2.99)]
+    c.area(0, 0, 148, 100, dots)
+    for tx in (14, 40, 70):                         # trunks
+        c.area(tx - 1.2, 0, tx + 1.2, 52, c.flat("|", "umber"))
+    for sx in (120, 134):                           # sails out on the water
+        c.poly([(sx, 22), (sx + 5, 32), (sx - 1, 32)], c.flat("^", "white"))
 
-    def flute(x, y):                            # the body of it: an egg on its side
-        ca, sa = math.cos(-0.16), math.sin(-0.16)
-        u = ((x - 72) * ca - (y - 62) * sa) / 43.0
-        v = ((x - 72) * sa + (y - 62) * ca)
-        half = 19.5 * math.sqrt(max(0.0, 1.0 - u * u)) * (1.0 - 0.28 * u)
-        if abs(u) > 1 or abs(v) > half:
-            return None
-        s = v / max(0.1, half)
-        lit = 0.80 - 0.5 * math.hypot(u + 0.25, s + 0.5)
-        if abs(abs(v) - 5) < 1.2 and u < -0.62 or abs(u + 0.62) < 0.028:
-            return "=", "cream"                 # a band painted round the end
-        return lit + 0.15, "tan" if lit > 0.52 else "amber" if lit > 0.36 else (
-            "rust" if lit > 0.12 else "brown")
-    c.area(24, 34, 122, 92, flute)
-    c.poly([(78, 46), (84, 28), (95, 30), (93, 49)], lambda x, y: (
-        0.75 - (x - 78) * 0.02, "tan" if x < 88 else "rust"))
-    c.ell(89.5, 30, 5.5, 2.4, c.flat("=", "cream"))
-    c.ell(84, 41, 3.4, 2.0, c.flat(" ", "ink"))
-    for k, (hx, hy, r) in enumerate(((48, 57, 2.9), (59, 54, 3.2), (52, 67, 2.6),
-                                     (64, 65, 3.3), (80, 61, 3.4), (93, 60, 2.8),
-                                     (86, 70, 2.6), (99, 68, 2.2))):
-        down = (int(t * 2.0) + k * 3) % 8 < 3   # as it is played
-        c.ell(hx, hy, r, r * 0.9, c.flat("o" if down else " ", "brown"))
-    for k in range(6):                          # and up it goes
-        f = (t * 0.16 + k / 6.0) % 1.0
-        x = 92 + f * 52 + math.sin(f * 9 + k) * 5
-        y = 26 - 22 * f + math.sin(t * 1.5 + k * 2) * 3
-        colour = ("yellow", "white", "lime", "cyan", "hot", "gold")[k]
-        c.put(x, y, "@", colour)
-        for s in range(1, 4):
-            c.put(x + 1.6, y - s * 2.3, "|", colour)
-        c.put(x + 3.2, y - 6.5, "\\", colour)
+    def person(x0, y0, h, colour, hat="", parasol=None, bustle=False):
+        c.ell(x0, y0 - h * 0.92, h * 0.07, h * 0.08, c.flat("o", "peach"))
+        c.poly([(x0 - h * 0.09, y0 - h * 0.84), (x0 + h * 0.09, y0 - h * 0.84),
+                (x0 + h * (0.22 if bustle else 0.12), y0), (x0 - h * 0.16, y0)],
+               lambda x, y: ("#" if _blot(x, y, 7295) > 0.2 else ":", colour))
+        if bustle:
+            c.ell(x0 + h * 0.2, y0 - h * 0.45, h * 0.1, h * 0.12, c.flat("#", colour))
+        if hat:
+            c.area(x0 - h * 0.06, y0 - h * 1.12, x0 + h * 0.06, y0 - h * 0.98,
+                   c.flat("#", hat))
+        if parasol:
+            c.ell(x0 - h * 0.1, y0 - h * 1.08, h * 0.26, h * 0.08, c.flat("=", parasol))
+    person(122, 96, 48, "dim", "dim")               # a man in a top hat
+    person(108, 96, 50, "plum", parasol="wine", bustle=True)
+    person(62, 70, 26, "white", parasol="pink")
+    person(84, 64, 22, "rust", parasol="orange")
+    person(30, 60, 20, "royal", "dim")
+    person(48, 82, 14, "white")                     # a girl in white
+    for sx, sy in ((10, 86), (20, 88)):             # and some sat on the grass
+        c.ell(sx, sy, 6, 3.2, c.flat("#", "umber" if sx == 10 else "rust"))
+        c.ell(sx, sy - 4, 1.4, 1.6, c.flat("o", "peach"))
+    c.ell(96, 94, 3.6, 1.6, c.flat("%", "dim"))      # a little dog
+    for k in range(16):                             # it shimmers, a dot at a time
+        m = _mix(k, int(t * 4), 7297)
+        c.put(m % 148, (m >> 9) % 100, "o", ("yellow", "white", "sky")[k % 3])
 
 
-# What is in each wing: (the piece, the game, who made it, the year and what it
-# came out on, and a line or two). Another piece is another row, and the wing is
-# longer by it.
+def art_sunrise(c, t):
+    """Claude Monet, Impression, Sunrise (1872)."""
+    def haze(x, y):
+        n = _blot(x, y, 7301, 0.6)
+        warm = math.exp(-((x - 82) ** 2 + (y - 30) ** 2) / 2200.0)
+        if y < 52:
+            return ("-" if n > 0.4 else "~"), ("orange" if warm > 0.5 and n > 0.5 else
+                                               "rose" if warm > 0.3 and n > 0.6 else
+                                               "slate" if n > 0.5 else "teal")
+        ripple = math.sin(x * 0.6 + y * 1.7 + t * 1.2)
+        return ("~" if ripple > 0.2 else "-"), ("sea" if ripple > 0.7 else
+                                                "teal" if n > 0.4 else "slate")
+    c.area(0, 0, 131, 100, haze)
+    for k in range(10):                             # the port in the mist
+        x = 8 + k * 9 + _mix(k, 1, 7303) % 4
+        c.line(x, 52, x + 1.5, 26 + _mix(k, 2, 7303) % 12, "slate", "|")
+    c.ell(82, 30, 5.5, 5.0, c.flat("@", "orange"))
+    for k in range(9):                              # its light down the water
+        y = 56 + k * 4.4
+        w = 4.5 - k * 0.25 + math.sin(t * 2 + k) * 1.2
+        c.area(80 - w, y, 80 + w, y + 1.2, c.flat("=" if k % 2 else "-", "orange"))
+    for bx, by, s in ((46, 72, 1.0), (66, 62, 0.6), (100, 66, 0.55)):
+        c.area(bx - 6 * s, by, bx + 6 * s, by + 2.2 * s, c.flat("#", "navy"))
+        c.area(bx - 1 * s, by - 5 * s, bx + 1 * s, by, c.flat("|", "navy"))
+
+
+def art_lilies(c, t):
+    """Claude Monet, Water Lilies (1914-1926)."""
+    def water(x, y):
+        n = _blot(x, y, 7311, 0.5)
+        # The sky and the willows, upside down in it, in long strokes.
+        band = math.sin(x * 0.09 + 1.6 * math.sin(y * 0.05) + t * 0.08)
+        return ("|" if n > 0.35 else ":"), (
+            "pine" if band > 0.55 else "teal" if band > 0.1 else "lilac" if n > 0.8
+            else "sea" if n > 0.4 else "blue")
+    c.area(0, 0, 190, 100, water)
+    pads = []
+    for k in range(64):
+        m = _mix(k, 3, 7313)
+        x, y = m % 190, 6 + (m >> 9) % 92
+        if math.sin(x * 0.05 + y * 0.04) > -0.3:     # in drifts, open water between
+            pads.append((y, x, 6 + (m >> 15) % 8, m))
+    for y0, x0, r, m in sorted(pads):
+        r *= 0.6 + y0 / 100.0                       # nearer, bigger
+        c.ell(x0, y0, r, r * 0.32, lambda u, v: (
+            ("#" if abs(v) < 0.5 else "="), "lime" if u + v < -0.4 else "leaf"
+            if u + v < 0.4 else "green"))
+        if m % 3 == 0:                              # and a flower on some
+            open_ = 0.6 + 0.3 * math.sin(t * 0.5 + m % 7)
+            c.ell(x0 + r * 0.2, y0 - r * 0.18, r * 0.24 * open_, r * 0.16,
+                  lambda u, v: ("@" if v < 0 else "*", "pink" if m % 2 else "white"))
+
+
+# What is in each wing: (the painting, how wide it is for how high, its title, who
+# painted it, when and where it hangs, and a line or two). Another painting is
+# another row, and the wing is longer by it.
 MUSEUM_WINGS = [
-    ("THE INDEPENDENTS", "amber", [
-        (art_cavern, "A LAMP, A LONG WAY DOWN", "HOLLOW KNIGHT",
-         "Team Cherry, 2017",
-         "A kingdom under a quiet town, and down is the only way to learn its name."),
-        (art_bells, "BELLS ON RED THREAD", "HOLLOW KNIGHT: SILKSONG",
-         "Team Cherry, 2025",
-         "The long climb this time. Seven years of asking when; then one September."),
-        (art_spiral, "EVERYTHING COMING OUT OF IT", "ENTER THE GUNGEON",
-         "Dodge Roll, 2016",
-         "A fortress where all of it is a gun, and dodging is most of the game."),
-        (art_throne, "AN EMPTY THRONE", "REALM OF THE MAD GOD",
-         "Wild Shadow Studios & Spry Fox, 2011",
-         "Eighty strangers, one life each, and Oryx waiting at the end of the realm."),
-        (art_farm, "THE MINUTE THE SUN IS UP", "STARDEW VALLEY",
-         "ConcernedApe, 2016",
-         "One person made all of it. It is still never too late to water the parsnips."),
+    ("THE OLD MASTERS", "amber", [
+        (art_mona, 0.69, "MONA LISA", "Leonardo da Vinci",
+         "c. 1503-1519 - the Louvre, Paris",
+         "Behind glass, across a room, through a crowd: the most looked-at face "
+         "there is."),
+        (art_watch, 1.21, "THE NIGHT WATCH", "Rembrandt van Rijn",
+         "1642 - the Rijksmuseum, Amsterdam",
+         "A company of the civic guard setting off, and not at night at all: it is the "
+         "varnish that went dark."),
+        (art_pearl, 0.88, "GIRL WITH A PEARL EARRING", "Johannes Vermeer",
+         "c. 1665 - the Mauritshuis, The Hague",
+         "Not a portrait of anyone: a study of a face, a turban, and the light."),
+        (art_wanderer, 0.79, "WANDERER ABOVE THE SEA OF FOG", "Caspar David Friedrich",
+         "c. 1818 - the Hamburger Kunsthalle, Hamburg",
+         "His back to you, so the view is yours as much as his."),
+        (art_wave, 1.47, "THE GREAT WAVE OFF KANAGAWA", "Katsushika Hokusai",
+         "c. 1831 - a woodblock print, in many collections",
+         "Printed thousands of times from carved wood. The mountain is the small one."),
     ]),
-    ("THE NINTENDO WING", "red", [
-        (art_dream, "SOMEWHERE SOFT", "KIRBY: NIGHTMARE IN DREAM LAND",
-         "HAL Laboratory, 2002 - Game Boy Advance",
-         "The 1993 NES adventure, made over. Somebody has stolen everyone's sleep."),
-        (art_mirror, "FOUR SKIES AND NOT YOUR FACE", "KIRBY & THE AMAZING MIRROR",
-         "HAL Laboratory & Flagship, 2004 - Game Boy Advance",
-         "One hero cut into four, and a maze that does not mind which way you go."),
-        (art_grass, "SOMETHING IN THE GRASS", "POKEMON: THE FIRST GENERATION",
-         "Game Freak, 1996 - Game Boy",
-         "A hundred and fifty-one of them, in four shades of one colour."),
-        (art_goldsilver, "NOON AND MIDNIGHT", "POKEMON: THE SECOND GENERATION",
-         "Game Freak, 1999 - Game Boy Color",
-         "It knew what time it was. And when you had finished, there was the rest."),
-        (art_landsea, "WHERE THEY MEET", "POKEMON: THE THIRD GENERATION",
-         "Game Freak, 2002 - Game Boy Advance",
-         "Too much land, or too much water, and a long way up something to settle it."),
-        (art_peak, "THE MOUNTAIN TWICE", "POKEMON: THE FOURTH GENERATION",
-         "Game Freak, 2006 - Nintendo DS",
-         "Snow, two screens, and one mountain down the middle of everything."),
-        (art_tune, "THE TUNE IT REMEMBERS", "THE LEGEND OF ZELDA: OCARINA OF TIME",
-         "Nintendo, 1998 - Nintendo 64",
-         "A field you could see the far side of. Six notes, and it is seven years on."),
+    ("IMPRESSIONISTS AND AFTER", "hot", [
+        (art_sunrise, 1.31, "IMPRESSION, SUNRISE", "Claude Monet",
+         "1872 - the Musee Marmottan Monet, Paris",
+         "A critic took its name to mock the lot of them, and they kept it."),
+        (art_jatte, 1.48, "A SUNDAY ON LA GRANDE JATTE", "Georges Seurat",
+         "1884-1886 - the Art Institute of Chicago",
+         "Two years of dots, side by side, left for your eye to mix."),
+        (art_sunflowers, 0.79, "SUNFLOWERS", "Vincent van Gogh",
+         "1888 - the National Gallery, London",
+         "To brighten the room a friend was coming to stay in."),
+        (art_starry, 1.25, "THE STARRY NIGHT", "Vincent van Gogh",
+         "1889 - the Museum of Modern Art, New York",
+         "The view from his window before sunrise, the village from memory."),
+        (art_scream, 0.81, "THE SCREAM", "Edvard Munch",
+         "1893 - the National Museum, Oslo",
+         "He said it was a scream he heard going through nature, at sunset."),
+        (art_kiss, 1.0, "THE KISS", "Gustav Klimt",
+         "1907-1908 - the Belvedere, Vienna",
+         "Real gold leaf on the canvas, and the edge of a cliff at their feet."),
+        (art_lilies, 1.9, "WATER LILIES", "Claude Monet",
+         "1914-1926 - the Musee de l'Orangerie, Paris",
+         "His own pond, painted for years, with no shore in it and no sky."),
     ]),
 ]
 
 
-# --- the game museum: the building, and walking round it -------------------------
+# --- the museum: the building, and walking round it -------------------------
 MUSEUM_ODDS = 1400      # one ordinary building on a street in this many is one
 MUSEUM_H = 13.0         # and this high, whatever it was going to be
-MUSEUM_NAMES = ["THE LAST SAVE", "PLAYER TWO", "THE CONTINUE", "ONE MORE GO",
-                "THE ATTRACT MODE", "INSERT COIN HALL"]
-MUSEUM_HUD = " the game museum  -  %s "
+MUSEUM_NAMES = ["THE NIGHT GALLERY", "THE HARBOUR COLLECTION", "THE LANTERN ROOMS",
+                "THE CITY GALLERY", "THE OLD CUSTOMS HOUSE", "THE NORTH LIGHT"]
+MUSEUM_HUD = " the museum  -  %s "
 MUSEUM_WALK = 5.5       # indoors, units a second; W hurries
 MUSEUM_BODY = 0.7       # how near a wall you get
 MUSEUM_TALL = 5.2       # the ceiling
 MUSEUM_HALL = 11.0      # how wide a wing is
 MUSEUM_BAY = 8.4        # and how much of it a piece has to itself
 MUSEUM_LOBBY = (-10.0, 0.0, 10.0, 15.0)     # x0, z0, x1, z1: the door is at z = 0
-MUSEUM_PIC = (0.95, 4.05)                   # a piece hangs from here to here
-MUSEUM_WIDE = (MUSEUM_PIC[1] - MUSEUM_PIC[0]) * 1.6     # and is this wide
+MUSEUM_PIC = (0.95, 4.05)                   # a painting hangs from here to here
 MUSEUM_NEAR = 7.5       # near enough to a piece for its plaque, and a closer look
 MUSEUM_SIZES = (20, 32, 48, 72, 104, 150)   # across, in characters, on the wall
 MUSEUM_BUDGET = 0.006   # seconds a frame on drawing the pieces on the walls again
@@ -44454,7 +44329,9 @@ def museum_plan():
                           sz + out[1] * along + nz * half)
                 fx, fz = -nx, -nz
             hung.append({"n": len(hung), "x": px, "z": pz, "fx": fx, "fz": fz,
-                         "wing": name, "colour": colour, "piece": piece})
+                         "wing": name, "colour": colour, "piece": piece,
+                         "aspect": piece[1],
+                         "wide": (MUSEUM_PIC[1] - MUSEUM_PIC[0]) * piece[1]})
         for k in range(max(1, rows)):           # a bench a bay, down the middle
             along = 1.2 + (k + 0.5) * MUSEUM_BAY
             stuff.append(("bench", sx + out[0] * along, sz + out[1] * along, 1.1))
@@ -44607,8 +44484,9 @@ def museum_canvas(n, width, now, budget):
                 if (n, w) in _museum_art:
                     return _museum_art[n, w][0]
         t = time.perf_counter()
-        c = Canvas(width, max(4, int(width * 0.3125)))
-        museum_plan()["hung"][n]["piece"][0](c, now % 3600.0)
+        h = museum_plan()["hung"][n]
+        c = Canvas(width, max(4, int(width * 0.5 / h["aspect"])), h["aspect"])
+        h["piece"][0](c, now % 3600.0)
         _evict(_museum_art, 60)
         hit = _museum_art[n, width] = (c, now)
         budget[0] -= time.perf_counter() - t
@@ -44660,7 +44538,7 @@ def render_museum(m, width, height, now):
     ch = [[" "] * width for _ in range(height)]
     co = [[0] * width for _ in range(height)]
     if width < 24 or height < 10:
-        _text(ch, co, height // 2, 1, "~ the game museum ~"[:width - 2], GOLD)
+        _text(ch, co, height // 2, 1, "~ the museum ~"[:width - 2], GOLD)
         return ch, co
     plan = museum_plan()
     v = View(m.x, m.z, m.yaw, width, height, eye=1.75)
@@ -44713,16 +44591,16 @@ def render_museum(m, width, height, now):
         pic = None
         for h in by_wall.get((axis, at), ()):
             mid = h["z"] if axis == "x" else h["x"]
-            if abs(u - mid) < MUSEUM_WIDE * 0.5 + 0.28:
+            if abs(u - mid) < h["wide"] * 0.5 + 0.28:
                 # From its own side of the wall, and the right way round.
                 pic = h
                 flip = (h["fx"] if axis == "x" else -h["fz"])
-                a = (u - mid) / MUSEUM_WIDE
+                a = (u - mid) / h["wide"]
                 pu = 0.5 + (a if flip > 0 else -a)
                 break
         edge = abs(u - lo) * v.fx / dist < 1.0 or abs(u - hi) * v.fx / dist < 1.0
         if pic is not None:
-            c = museum_canvas(pic["n"], MUSEUM_WIDE * v.fx / dist, now, budget)
+            c = museum_canvas(pic["n"], pic["wide"] * v.fx / dist, now, budget)
         for y in range(max(0, int(top)), min(height - 1, int(bot)) + 1):
             hh = v.eye + (v.horizon - y) / scale
             if pic is not None and low - 0.16 < hh < high + 0.16:
@@ -44760,8 +44638,8 @@ def render_museum(m, width, height, now):
               GOLD_DIM)
     h = m.facing()
     if h is not None and math.hypot(h["x"] - m.x, h["z"] - m.z) < MUSEUM_NEAR:
-        _, title, game, made, _ = h["piece"]
-        w = max(len(title), len(game), len(made)) + 4
+        _, _, title, artist, made, _ = h["piece"]
+        w = max(len(title), len(artist), len(made)) + 4
         x, y = max(0, width // 2 - w // 2), height - 6
         if w < width and height > 16:
             for r in range(5):
@@ -44769,7 +44647,7 @@ def render_museum(m, width, height, now):
                     rim = r in (0, 4) or k in (0, w - 1)
                     ch[y + r][x + k] = ("-" if r in (0, 4) else "|") if rim else " "
                     co[y + r][x + k] = GOLD_DIM if rim else 0
-            for r, (s, a) in enumerate(((game, FLASH), (title, mus(h["colour"])),
+            for r, (s, a) in enumerate(((title, FLASH), (artist, mus(h["colour"])),
                                         (made, HUD))):
                 _text(ch, co, y + 1 + r, width // 2 - len(s) // 2, s, a)
     return ch, co
@@ -44853,7 +44731,7 @@ def museum_things(ch, co, v, depth, plan, now):
         elif kind == "heart":
             _museum_sprite(ch, co, v, depth, ["====", "|  |", "|__|"], x, z, 1.0, 1.0,
                            CURB)
-            # Cubes of light, turning: the one game they all have in them.
+            # A heart of cubes of light, turning on its stand.
             spin, bob = now * 0.9, 1.45 + 0.08 * math.sin(now * 2.0)
             for r, line in enumerate(MUSEUM_HEART):
                 for k, c in enumerate(line):
@@ -44885,16 +44763,16 @@ def render_piece(m, width, height, now):
     ch = [[" "] * width for _ in range(height)]
     co = [[0] * width for _ in range(height)]
     h = museum_plan()["hung"][m.close]
-    art, title, game, made, line = h["piece"]
+    art, aspect, title, artist, made, line = h["piece"]
     rows = max(4, height - 10)
-    w = min(width - 6, int(rows / 0.3125))
-    rows = max(3, int(w * 0.3125))
+    w = min(width - 6, int(rows * 2.0 * aspect))
+    rows = max(3, int(w * 0.5 / aspect))
     if width < 30 or height < 14:
         rows, w = max(3, height - 4), max(10, width - 2)
     if (m.big is None or m.big[0].w != w or m.big[0].h != rows
             or now - m.big[1] > max(0.1, m.big[2] * 4.0)):
         t = time.perf_counter()
-        c = Canvas(w, rows)
+        c = Canvas(w, rows, aspect)
         art(c, now % 3600.0)
         m.big = (c, now, time.perf_counter() - t)
     c = m.big[0]
@@ -44914,7 +44792,7 @@ def render_piece(m, width, height, now):
                 if 0 <= x < width:
                     ch[y][x], co[y][x] = "|", GOLD if x in (x0 - 1, x0 + w) else GOLD_DIM
     y = y0 + rows + 2
-    lines = [(game, FLASH), (title, mus(h["colour"])), (made, HUD)]
+    lines = [(title, FLASH), (artist, mus(h["colour"])), (made, HUD)]
     words = [""]
     for word in line.split():
         if len(words[-1]) + len(word) + 1 > max(12, min(width - 6, 84)):
@@ -44922,8 +44800,8 @@ def render_piece(m, width, height, now):
         words[-1] = (words[-1] + " " + word).strip()
     lines += [(s, STAR_WARM) for s in words]
     k = big_scale(width, height)
-    if k > 1 and blocks_width(game, 1) < width - 8 and y + 6 + len(lines) < height:
-        _blocks(ch, co, y, (width - blocks_width(game, 1)) // 2, game, FLASH, 1, 1)
+    if k > 1 and blocks_width(title, 1) < width - 8 and y + 6 + len(lines) < height:
+        _blocks(ch, co, y, (width - blocks_width(title, 1)) // 2, title, FLASH, 1, 1)
         y += 6
         lines = lines[1:]
     for s, a in lines:
@@ -44974,13 +44852,13 @@ def draw_museum_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi, edge, cont, 
 
 
 def draw_museum_front(ch, co, v, walls, mu, world, now):
-    """Over the doors: GAME MUSEUM, big when you are near enough, the name of
+    """Over the doors: ART MUSEUM, big when you are near enough, the name of
     this one under it, and a heart in squares that beats. Screen space."""
     pr = v.project(world[0], world[1], world[2])
     if pr is None or pr[2] > 90.0:
         return
     sx, sy, dist = int(round(pr[0])), int(round(pr[1])), pr[2]
-    word = "GAME MUSEUM"
+    word = "ART MUSEUM"
     big = dist < ARCADE_BIG and big_width(word) + 26 <= v.width
     w = max((big_width(word) if big else len(word)) + 4, len(mu["name"]) + 4)
     rows = 7 if big else 3
@@ -44996,11 +44874,11 @@ def draw_museum_front(ch, co, v, walls, mu, world, now):
     if big:
         for dx, dy, kk in big_cells(word):
             put_cell(ch, co, v, walls, sx - big_width(word) // 2 + dx, y0 + 1 + dy, dist,
-                     "#", FLASH if kk < 4 else tube)
+                     "#", FLASH if kk < 3 else tube)
     else:
         for kk, c in enumerate(word):
             put_cell(ch, co, v, walls, sx - len(word) // 2 + kk, y0 + 1, dist, c,
-                     FLASH if kk < 4 else tube)
+                     FLASH if kk < 3 else tube)
     for kk, c in enumerate(mu["name"]):
         put_cell(ch, co, v, walls, sx - len(mu["name"]) // 2 + kk, y0 + rows - 1, dist,
                  c, GOLD)
@@ -45634,7 +45512,7 @@ def main(stdscr):
     flight = None               # at the gate or in the air: {"phase", ...}
     reading = False             # in the library's reading room
     poke = None                 # in a Pokemon Center: {"door", "heal"}
-    museum = None               # walking round the game museum: a Museum
+    museum = None               # walking round the museum: a Museum
 
     def elsewhere():
         """Somewhere of its own, off the street: down a manhole, in a cab,
