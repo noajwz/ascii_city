@@ -3774,7 +3774,7 @@ def lot(i, j):
         # and be invisible.
         b["club"] = b["casino"] = b["tower"] = b["cinema"] = None
         b["diner"] = b["billboard"] = b["arcade"] = b["exchange"] = None
-        b["bowling"] = b["karaoke"] = b["minigolf"] = None
+        b["bowling"] = b["karaoke"] = b["minigolf"] = b["pool"] = None
         b["temple"] = b["warehouse"] = b["museum"] = None
         if d is INDUSTRIAL:
             wh = zone_warehouse(*zone_home("industrial", i, j))
@@ -3924,6 +3924,18 @@ def lot(i, j):
                                                     % len(GOLF_NAMES)],
                                  "seed": _mix(i, j, 3007) % 9973,
                                  "height": b["height"]}
+        elif (_mix(i, j, 7301) % POOL_ODDS == 0 and not d["park"]
+              and d["name"] not in ("financial", "residential")):
+            # Low and dark, with its door and its windows on the street: the
+            # lamps over the tables are what you see of it from across the road.
+            face = _road_face(i, j, (_mix(i, j, 7303) >> 9) % 4)
+            if face is not None:
+                b["height"] = POOL_H
+                b["pool"] = {"door": face, "u": CELL * 0.5, "i": i, "j": j,
+                             "name": POOL_NAMES[(_mix(i, j, 7305) >> 9)
+                                                % len(POOL_NAMES)],
+                             "seed": _mix(i, j, 7307) % 9973,
+                             "height": b["height"]}
         elif _mix(i, j, 3201) % TEMPLE_ODDS == 0 and d["name"] != "financial":
             # Stone among the shopfronts, with its front on a street, and
             # low: the rose window over the door has to be in sight from
@@ -3959,7 +3971,7 @@ def lot(i, j):
                 and b["cinema"] is None and b["diner"] is None
                 and b["arcade"] is None and b["exchange"] is None and not d["park"]
                 and b["bowling"] is None and b["karaoke"] is None
-                and b["minigolf"] is None
+                and b["minigolf"] is None and b["pool"] is None
                 and b["temple"] is None and b["warehouse"] is None
                 and d["name"] in BILL_DISTRICTS and 8.0 <= b["height"] <= 12.0
                 and _mix(i, j, 2405) % BILL_ODDS == 0):
@@ -3974,13 +3986,14 @@ def lot(i, j):
             b["club"] = b["casino"] = b["tower"] = b["cinema"] = b["diner"] = None
             b["arcade"] = b["bowling"] = b["exchange"] = b["temple"] = None
             b["warehouse"] = b["billboard"] = b["karaoke"] = b["minigolf"] = None
+            b["pool"] = None
             b["height"] = min(b["height"], cap)
         b["center"] = center_at(i, j)
         if b["center"] is not None:
             b["height"] = CENTER_H
             b["club"] = b["casino"] = b["cinema"] = b["diner"] = None
             b["arcade"] = b["billboard"] = b["tower"] = b["exchange"] = None
-            b["bowling"] = b["karaoke"] = b["minigolf"] = None
+            b["bowling"] = b["karaoke"] = b["minigolf"] = b["pool"] = None
             b["temple"] = b["warehouse"] = None
             b["tree"] = False
         lm = landmark_at(i, j)
@@ -3990,7 +4003,7 @@ def lot(i, j):
             b["height"] = LANDMARK_BASE if ring == 0 else LANDMARK_H
             b["club"] = b["casino"] = b["cinema"] = b["diner"] = None
             b["arcade"] = b["billboard"] = b["tower"] = b["exchange"] = None
-            b["bowling"] = b["karaoke"] = b["minigolf"] = None
+            b["bowling"] = b["karaoke"] = b["minigolf"] = b["pool"] = None
             b["temple"] = b["warehouse"] = None
             b["tree"] = False
             if (i, j) == lm["lobby"]:
@@ -4005,7 +4018,7 @@ def lot(i, j):
                 and approach_cap(i, j) is None and seafront_cap(i, j) is None
                 and all(b[k_] is None for k_ in (
                     "casino", "club", "tower", "cinema", "diner", "arcade", "bowling",
-                    "karaoke", "minigolf", "temple", "exchange", "warehouse",
+                    "karaoke", "minigolf", "pool", "temple", "exchange", "warehouse",
                     "billboard", "center", "landmark"))):
             face = _road_face(i, j, (_mix(i, j, 5903) >> 9) % 4)
             if face is not None:
@@ -11073,6 +11086,9 @@ def draw_wall_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi,
     if b["karaoke"] is not None:
         return draw_karaoke_column(ch, co, v, sx, dist, b, face, u,
                                    r_lo, r_hi, edge, cont, now)
+    if b["pool"] is not None:
+        return draw_pool_column(ch, co, v, sx, dist, b, face, u,
+                                r_lo, r_hi, edge, cont, now)
     if b["minigolf"] is not None:
         return draw_minigolf_column(ch, co, v, sx, dist, b, face, u,
                                     r_lo, r_hi, edge, cont, now)
@@ -11972,6 +11988,10 @@ def collect_glow(v, now, wet):
                 if f == b["minigolf"]["door"]:
                     p = face_point(i, j, f, CELL * 0.5, 1.0, 0.0)
                     _spill(glow, p[0], p[2], 5.0, BULB_DIM)
+                continue
+            if b["pool"] is not None:
+                p = face_point(i, j, f, CELL * 0.5, 1.0, 0.0)
+                _spill(glow, p[0], p[2], 5.5, NEON[5 % len(NEON)][1])
                 continue
             if b["arcade"] is not None:
                 # The pavement in front takes the colour of whatever the
@@ -21604,7 +21624,7 @@ def climbable(i, j, f):
             and b["casino"] is None and b["tower"] is None
             and b["arcade"] is None and b["exchange"] is None
             and b["bowling"] is None and b["karaoke"] is None
-            and b["minigolf"] is None
+            and b["minigolf"] is None and b["pool"] is None
             and b["temple"] is None and b["warehouse"] is None
             and b["museum"] is None):
         return False
@@ -23717,6 +23737,1125 @@ def draw_minigolf_front(ch, co, v, walls, golf, world, now):
              ">" if int(now * 2.0) % 2 else ")", ROU_RED)
 
 
+# The pool hall. Low and dark, a row of green lamps hanging over the tables
+# in its windows and POOL over the door, an eight ball and a cue in neon going
+# at it; inside, a table seen from above under the lamps, and somebody leaning
+# on a cue who will play you for money. Eight-ball by the bar rules, and it is
+# really played: sixteen balls on a nine-foot table, in inches, rolling,
+# knocking into each other and off the cushions and dropping into the pockets.
+POOL_ODDS = 900         # on its own hash, like the karaoke bar
+POOL_H = 7.5            # a storey and a bit: the lamps in the windows in sight
+POOL_NAMES = ["THE CORNER POCKET", "EIGHT BALL", "BANK SHOT", "THE GREEN ROOM",
+              "SIDE POCKET", "CUE CLUB", "THE RACK", "BEHIND THE EIGHT"]
+POOL_STAKES = [10, 25, 50, 100, 250]     # a rack, and n goes round them
+POOL_L, POOL_W = 100.0, 50.0             # a nine-foot table's bed, in inches
+POOL_R = 1.125                           # a ball
+POOL_DT = 1.0 / 800.0   # a step: half an inch at the hardest shot
+POOL_ROLL = 14.0        # what the cloth takes off a rolling ball, in/s a second
+POOL_DRAG = 0.22        # and in proportion to how fast it goes, a second
+POOL_CUSHION = 0.75     # what a cushion gives back
+POOL_KISS = 0.95        # and a ball off another
+POOL_SLOW, POOL_FAST = 10.0, 400.0       # the cue ball off the tip, soft to hard
+POOL_FOLLOW = 0.6       # how much of a full hit the spin takes on, or back
+POOL_SPIN_RUN = 70.0    # inches of cloth for the spin to wear off to a third
+POOL_METER = 1.6        # seconds for the power meter there and back
+POOL_TURN = math.radians(1.0)            # a press of a or d
+POOL_FINE = math.radians(0.15)           # and of A or D
+POOL_HEAD = 25.0        # the head string: the break is from behind it
+POOL_FOOT = (75.0, 25.0)                 # the foot spot, under the rack's apex
+# (x, y, reach): a ball whose middle comes within reach of one of these is down.
+POOL_POCKETS = [(-0.6, -0.6, 2.9), (50.0, -1.3, 2.35), (100.6, -0.6, 2.9),
+                (-0.6, 50.6, 2.9), (50.0, 51.3, 2.35), (100.6, 50.6, 2.9)]
+# Where somebody aims to drop a ball in each of them.
+POOL_MOUTHS = [(0.9, 0.9), (50.0, -0.3), (99.1, 0.9),
+               (0.9, 49.1), (50.0, 50.3), (99.1, 49.1)]
+POOL_JAW_C = 3.4        # no cushion this near a corner: the pocket's mouth
+POOL_JAW_S = 2.1        # nor this near the middle of a long side
+POOL_SHOW = 1.5         # seconds to see what a shot did
+POOL_LAMPS = (28.0, 72.0)                # the two lamps over the table, along it
+# Whoever is at the table: a name, and how far off their aim goes, in degrees,
+# when the money is serious. They play down to the money: at ten dollars a rack
+# they miss on purpose, near enough.
+HUSTLERS = [("SLIM", 0.55), ("LUCKY LOU", 0.85), ("TWO-BIT TESS", 0.6),
+            ("THE PROFESSOR", 0.45), ("SAL", 0.75), ("DUTCH", 0.65),
+            ("OLD MAE", 0.5), ("KID VELVET", 0.8)]
+POOL_SLACK = {10: 2.6, 25: 1.9, 50: 1.35, 100: 1.0, 250: 0.7}
+HUSTLER_SAYS = {
+    "hello": ["Rack 'em up? I'll go easy on you.", "Table's free. Feeling lucky?",
+              "Friendly game? Money makes it friendlier.",
+              "I don't usually play for this little. But for you."],
+    "stake": ["Now you're talking.", "Now it's a game.",
+              "Hm. Okay. Let's play some pool."],
+    "you_pot": ["Lucky.", "Nice shot. Don't get used to it.",
+                "Huh. Somebody's been practising.", "Pretty."],
+    "you_miss": ["Tough break.", "Close. Close doesn't pay.", "My table now.",
+                 "Hate it when that happens. For you."],
+    "you_foul": ["Ball in hand. Thank you kindly.", "Scratch! Ha.",
+                 "That'll cost you."],
+    "him_pot": ["Watch and learn.", "Corner pocket.", "Too easy.",
+                "Like I planned it. Because I did."],
+    "him_miss": ["The table rolls off, this end.", "Didn't want that one anyway.",
+                 "Must be the chalk.", "Your shot. Don't waste it."],
+    "him_foul": ["Ah, nuts.", "Ball in hand, go on.", "Nobody saw that."],
+    "you_win": ["Double or nothing?", "Beginner's luck. Again?",
+                "Okay. Okay. Rack 'em again.", "You've played before."],
+    "him_win": ["Pleasure doing business.", "Same time tomorrow?",
+                "Thanks for the game. And the money.", "Go again?"],
+    "concede": ["Walking away? Smart.", "Money stays on the table."],
+}
+
+
+def pool_group(n):
+    return "solids" if 1 <= n <= 7 else "stripes" if n >= 9 else None
+
+
+def pool_rack(rng):
+    """The cue ball behind the head string and fifteen in a triangle, its apex
+    on the foot spot: the eight in the middle of the third row, a solid and a
+    stripe in the back corners, the rest as they come. Each [x, y, vx, vy,
+    number, on the table], and the list in order of number: balls[8] is the
+    eight."""
+    rest = list(range(1, 8)) + list(range(9, 16))
+    rng.shuffle(rest)
+    corner = [next(n for n in rest if n < 8), next(n for n in rest if n > 8)]
+    for n in corner:
+        rest.remove(n)
+    rng.shuffle(corner)
+    balls = [[POOL_HEAD - 5.0, POOL_W * 0.5, 0.0, 0.0, 0, True]]
+    gap = 2.0 * POOL_R + 0.04       # a hair apart, so the jitter never overlaps them
+    for row in range(5):
+        for k in range(row + 1):
+            n = (8 if (row, k) == (2, 1) else corner[0] if (row, k) == (4, 0)
+                 else corner[1] if (row, k) == (4, 4) else rest.pop())
+            balls.append([POOL_FOOT[0] + row * gap * 0.866 + rng.uniform(-0.01, 0.01),
+                          POOL_FOOT[1] + (k - row * 0.5) * gap
+                          + rng.uniform(-0.01, 0.01), 0.0, 0.0, n, True])
+    balls.sort(key=lambda b: b[4])
+    return balls
+
+
+def pool_reach(v):
+    """How far a ball rolls from v, in inches: dv/dt = -(ROLL + DRAG v)."""
+    a, k = POOL_ROLL, POOL_DRAG
+    return max(0.0, v / k - a / (k * k) * math.log(1.0 + k * v / a))
+
+
+def pool_speed_for(d):
+    """The speed that rolls a ball d inches, by halves."""
+    lo, hi = 0.0, 2000.0
+    for _ in range(40):
+        mid = (lo + hi) * 0.5
+        lo, hi = (mid, hi) if pool_reach(mid) < d else (lo, mid)
+    return hi
+
+
+def pool_power_for(v):
+    """The power meter's reading that sends the cue ball off at v."""
+    return math.sqrt(max(0.0, min(1.0, (v - POOL_SLOW) / (POOL_FAST - POOL_SLOW))))
+
+
+class Pool:
+    """A rack of eight-ball against whoever is at the table, for money. The
+    balls are circles on a nine-foot table, stepped at POOL_DT: they roll and
+    slow on the cloth, come off the cushions short of what they went in with,
+    pass what they hit along the line between them, and drop when they reach
+    a pocket. Nothing decides a shot but where it went. Curses sees no key go
+    up, so the power is a meter: p starts it, p again shoots."""
+
+    def __init__(self, seed=0, rng=None):
+        self.rng = rng or _spin_rng
+        self.seed = seed
+        self.name, self.aim_off = HUSTLERS[seed % len(HUSTLERS)]
+        self.stake_i = 1
+        self.racks = [0, 0]             # yours, theirs
+        self.breaker = "you"
+        self.payout = 0                 # what main() puts in your wallet
+        self.said, self.said_at = "", -99.0
+        self.reset()
+
+    def reset(self):
+        self.balls = pool_rack(self.rng)
+        self.playing = False
+        self.over = False
+        self.won = None
+        self.turn = self.breaker
+        self.groups = {"you": None, "him": None}
+        self.phase = "idle"     # place, aim, power, roll, show, think
+        self.aim = 0.0
+        self.spin = 0           # -2 draw .. 2 follow
+        self.t0 = 0.0
+        self.clock = 0.0
+        self.cue_spin = 0.0
+        self.broke = False
+        self.in_hand = "kitchen"        # None, "kitchen" or "anywhere"
+        self.shot = None
+        self.banner, self.banner_at = "", -99.0
+        self.plan = None
+
+    @property
+    def stake(self):
+        return POOL_STAKES[self.stake_i]
+
+    def next_stake(self, now):
+        if not self.playing:
+            self.stake_i = (self.stake_i + 1) % len(POOL_STAKES)
+            if self.stake >= 100:
+                self.say("stake", now)
+
+    def say(self, kind, now):
+        self.said = self.rng.choice(HUSTLER_SAYS[kind])
+        self.said_at = now
+
+    def start(self, now):
+        racks, breaker = self.racks, self.breaker
+        self.reset()
+        self.racks, self.breaker = racks, breaker
+        self.playing = True
+        self.turn = breaker
+        self.next_turn(now)
+
+    def concede(self, now):
+        if self.playing:
+            self.say("concede", now)
+            self.finish("him", now)
+
+    def finish(self, winner, now):
+        self.over, self.playing, self.won = True, False, winner == "you"
+        self.racks[0 if self.won else 1] += 1
+        self.phase = "idle"
+        if self.won:
+            self.payout += 2 * self.stake
+        self.breaker = "him" if self.breaker == "you" else "you"
+
+    def meter(self, now):
+        u = ((now - self.t0) / POOL_METER) % 1.0
+        return 1.0 - abs(u * 2.0 - 1.0)
+
+    def on(self):
+        return [b for b in self.balls if b[5]]
+
+    def left(self, who):
+        """How many of their group are still on the table; None, an open table."""
+        g = self.groups[who]
+        if g is None:
+            return None
+        return sum(1 for b in self.balls if b[5] and pool_group(b[4]) == g)
+
+    def legal(self, who):
+        """The balls they may hit first."""
+        g = self.groups[who]
+        if g is None:
+            return [b[4] for b in self.balls[1:] if b[5] and b[4] != 8]
+        mine = [b[4] for b in self.balls if b[5] and pool_group(b[4]) == g]
+        return mine or [8]
+
+    def fits(self, x, y):
+        """Somewhere the cue ball could be put down."""
+        if not (POOL_R <= x <= POOL_L - POOL_R and POOL_R <= y <= POOL_W - POOL_R):
+            return False
+        if self.in_hand == "kitchen" and x > POOL_HEAD:
+            return False
+        return all((b[0] - x) ** 2 + (b[1] - y) ** 2 >= (2.0 * POOL_R) ** 2
+                   for b in self.balls[1:] if b[5])
+
+    def point_at_nearest(self):
+        cue = self.balls[0]
+        best = None
+        for n in self.legal(self.turn):
+            b = self.balls[n]
+            d = math.hypot(b[0] - cue[0], b[1] - cue[1])
+            if best is None or d < best[0]:
+                best = (d, math.atan2(b[1] - cue[1], b[0] - cue[0]))
+        if best is not None:
+            self.aim = best[1]
+
+    def key(self, what, now):
+        if not self.playing or self.turn != "you":
+            return
+        cue = self.balls[0]
+        if self.phase == "place":
+            step = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1),
+                    "fine_left": (-4, 0), "fine_right": (4, 0), "UP": (0, -4),
+                    "DOWN": (0, 4)}.get(what)
+            if step is not None:
+                x = min(POOL_L - POOL_R, max(POOL_R, cue[0] + step[0]))
+                y = min(POOL_W - POOL_R, max(POOL_R, cue[1] + step[1]))
+                if self.in_hand == "kitchen":
+                    x = min(x, POOL_HEAD)
+                if self.fits(x, y) or not self.fits(cue[0], cue[1]):
+                    cue[0], cue[1] = x, y
+            elif what == "act" and self.fits(cue[0], cue[1]):
+                self.in_hand = None
+                self.phase = "aim"
+                self.point_at_nearest()
+        elif self.phase == "aim":
+            turn = {"left": -POOL_TURN, "right": POOL_TURN, "fine_left": -POOL_FINE,
+                    "fine_right": POOL_FINE}.get(what)
+            if turn is not None:
+                self.aim = (self.aim + turn) % (2.0 * math.pi)
+            elif what in ("up", "UP"):
+                self.spin = min(2, self.spin + 1)
+            elif what in ("down", "DOWN"):
+                self.spin = max(-2, self.spin - 1)
+            elif what == "act":
+                self.phase, self.t0 = "power", now
+        elif self.phase == "power":
+            if what == "act":
+                self.shoot(self.aim, self.meter(now), self.spin, now)
+            elif what in ("down", "DOWN"):
+                self.phase = "aim"
+
+    def shoot(self, angle, power, spin, now):
+        cue = self.balls[0]
+        v = POOL_SLOW + (POOL_FAST - POOL_SLOW) * max(0.0, min(1.0, power)) ** 2
+        cue[2], cue[3] = v * math.cos(angle), v * math.sin(angle)
+        self.cue_spin = spin * 0.5
+        mine = self.groups[self.turn]
+        self.shot = {"first": None, "down": [], "break": not self.broke,
+                     "cleared": mine is not None and self.left(self.turn) == 0}
+        self.phase, self.t0, self.clock = "roll", now, now
+
+    def step(self):
+        """One POOL_DT of everything on the table. True while anything moves."""
+        dt = POOL_DT
+        on = [b for b in self.balls if b[5]]
+        moving = False
+        for b in on:
+            vx, vy = b[2], b[3]
+            if not (vx or vy):
+                continue
+            speed = math.hypot(vx, vy)
+            slow = (POOL_ROLL + POOL_DRAG * speed) * dt
+            if speed <= slow:
+                b[2] = b[3] = 0.0
+                continue
+            f = (speed - slow) / speed
+            b[2], b[3] = vx * f, vy * f
+            b[0] += b[2] * dt
+            b[1] += b[3] * dt
+            moving = True
+            if b[4] == 0 and self.cue_spin:
+                self.cue_spin *= math.exp(-speed * dt * 1.1 / POOL_SPIN_RUN)
+            self._edges(b)
+        on = [b for b in on if b[5]]
+        r2 = 4.0 * POOL_R * POOL_R
+        for n, a in enumerate(on):
+            for b in on[n + 1:]:
+                if not (a[2] or a[3] or b[2] or b[3]):
+                    continue
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                d2 = dx * dx + dy * dy
+                if d2 >= r2:
+                    continue
+                self._kiss(a, b, dx, dy, d2)
+        return moving
+
+    def _edges(self, b):
+        """The cushions, and the pockets in the gaps between them."""
+        x, y = b[0], b[1]
+        for px, py, reach in POOL_POCKETS:
+            if (x - px) ** 2 + (y - py) ** 2 < reach * reach:
+                b[5], b[2], b[3] = False, 0.0, 0.0
+                if self.shot is not None:
+                    self.shot["down"].append(b[4])
+                return
+        lo, hi = POOL_R, POOL_L - POOL_R
+        if (x < lo or x > hi) and POOL_JAW_C < y < POOL_W - POOL_JAW_C:
+            b[0] = 2.0 * (lo if x < lo else hi) - x
+            b[2] = -b[2] * POOL_CUSHION
+            b[3] *= 0.92
+        lo, hi = POOL_R, POOL_W - POOL_R
+        mid = abs(x - POOL_L * 0.5)
+        if ((y < lo or y > hi) and POOL_JAW_C < x < POOL_L - POOL_JAW_C
+                and mid > POOL_JAW_S):
+            b[1] = 2.0 * (lo if y < lo else hi) - y
+            b[3] = -b[3] * POOL_CUSHION
+            b[2] *= 0.92
+        # In a pocket's mouth and past it without dropping: off the jaw.
+        if b[0] < -1.0 or b[0] > POOL_L + 1.0:
+            b[0] = max(-1.0, min(POOL_L + 1.0, b[0]))
+            b[2] = -b[2] * POOL_CUSHION
+        if b[1] < -1.0 or b[1] > POOL_W + 1.0:
+            b[1] = max(-1.0, min(POOL_W + 1.0, b[1]))
+            b[3] = -b[3] * POOL_CUSHION
+
+    def _kiss(self, a, b, dx, dy, d2):
+        """Two balls touching: apart again, and what is going along the line
+        between them passed across, nearly all of it - they weigh the same."""
+        d = math.sqrt(d2) or 1e-6
+        nx, ny = dx / d, dy / d
+        push = (2.0 * POOL_R - d) * 0.5
+        a[0] -= nx * push
+        a[1] -= ny * push
+        b[0] += nx * push
+        b[1] += ny * push
+        rel = (a[2] - b[2]) * nx + (a[3] - b[3]) * ny
+        if rel <= 0.0:
+            return
+        cue = a if a[4] == 0 else b if b[4] == 0 else None
+        if cue is not None:
+            way = math.hypot(cue[2], cue[3]) or 1.0
+            wx, wy = cue[2] / way, cue[3] / way
+        j = rel * (1.0 + POOL_KISS) * 0.5
+        a[2] -= j * nx
+        a[3] -= j * ny
+        b[2] += j * nx
+        b[3] += j * ny
+        if cue is not None and self.shot is not None and self.shot["first"] is None:
+            self.shot["first"] = (b if cue is a else a)[4]
+            # Follow carries the cue ball on through, draw brings it back:
+            # as much as the hit took off it, so a thin cut keeps its line.
+            if self.cue_spin:
+                kick = self.cue_spin * POOL_FOLLOW * j
+                cue[2] += wx * kick
+                cue[3] += wy * kick
+                self.cue_spin = 0.0
+
+    def update(self, now):
+        if self.phase == "roll":
+            n = int((now - self.clock) / POOL_DT)
+            going = True
+            for _ in range(min(n, 800)):
+                going = self.step()
+                if not going:
+                    break
+            self.clock = now if n > 800 else self.clock + n * POOL_DT
+            if not going or now - self.t0 > 30.0:
+                for b in self.balls:
+                    b[2] = b[3] = 0.0
+                self.judge(now)
+        elif self.phase == "show" and now - self.t0 > POOL_SHOW:
+            if self.over:
+                self.phase = "idle"
+            else:
+                self.next_turn(now)
+        elif self.phase == "think" and now >= self.plan["at"]:
+            p = self.plan
+            self.aim = p["aim"]
+            self.shoot(p["aim"], p["power"], p["spin"], now)
+
+    def judge(self, now):
+        """Everything has stopped: what the shot comes to, by the rules."""
+        s, me = self.shot, self.turn
+        them = "him" if me == "you" else "you"
+        down = s["down"]
+        scratch = 0 in down
+        first = s["first"]
+        self.broke = True
+        mine = self.groups[me]
+        foul = scratch or first is None
+        if not foul and not s["break"]:
+            if mine is None:
+                foul = first == 8
+            elif s["cleared"]:
+                foul = first != 8
+            else:
+                foul = pool_group(first) != mine
+        if scratch:
+            cue = self.balls[0]
+            cue[5] = True
+            cue[0], cue[1] = POOL_HEAD - 5.0, POOL_W * 0.5
+        self.phase, self.t0 = "show", now
+        sunk = [n for n in down if n not in (0, 8)]
+        if 8 in down:
+            if s["break"]:
+                self._respot_eight()
+            else:
+                win = mine is not None and s["cleared"] and not foul
+                winner = me if win else them
+                self.banner = ("YOU WIN" if winner == "you" else self.name + " WINS")
+                self.banner_at = now
+                self.say("you_win" if winner == "you" else "him_win", now)
+                self.finish(winner, now)
+                self.phase = "show"
+                return
+        if mine is None and not foul and not s["break"] and sunk:
+            mine = pool_group(sunk[0])
+            self.groups[me] = mine
+            self.groups[them] = "stripes" if mine == "solids" else "solids"
+            self.banner = (("YOU HAVE " if me == "you" else self.name + " HAS ")
+                           + mine.upper())
+            self.banner_at = now
+        keep = not foul and (any(pool_group(n) == mine for n in sunk) if mine
+                             else bool(sunk))
+        if foul:
+            self.banner, self.banner_at = ("SCRATCH" if scratch else "FOUL"), now
+            self.say("you_foul" if me == "you" else "him_foul", now)
+            self.turn, self.in_hand = them, "anywhere"
+        elif keep:
+            self.in_hand = None
+            if me == "you" and self.rng.random() < 0.5:
+                self.say("you_pot", now)
+            elif me == "him" and self.rng.random() < 0.4:
+                self.say("him_pot", now)
+        else:
+            self.say("you_miss" if me == "you" else "him_miss", now)
+            self.turn, self.in_hand = them, None
+
+    def _respot_eight(self):
+        e = self.balls[8]
+        x = POOL_FOOT[0]
+        while x < POOL_L - POOL_R:
+            if all((b[0] - x) ** 2 + (b[1] - POOL_FOOT[1]) ** 2 >= 4 * POOL_R * POOL_R
+                   for b in self.balls if b[5] and b is not e):
+                break
+            x += 0.5
+        e[0], e[1], e[2], e[3], e[5] = x, POOL_FOOT[1], 0.0, 0.0, True
+
+    def next_turn(self, now):
+        if self.turn == "you":
+            self.spin = 0
+            if self.in_hand:
+                self.phase = "place"
+                cue = self.balls[0]
+                if not self.fits(cue[0], cue[1]):
+                    cue[0], cue[1] = self._free_spot()
+            else:
+                self.phase = "aim"
+                self.point_at_nearest()
+        else:
+            self.think(now)
+
+    def _free_spot(self):
+        for dx in range(0, 40):
+            for x, y in ((POOL_HEAD - 5.0 - dx, POOL_W * 0.5),
+                         (POOL_HEAD - 5.0, POOL_W * 0.5 + dx * 0.5),
+                         (POOL_HEAD - 5.0, POOL_W * 0.5 - dx * 0.5)):
+                if self.fits(x, y):
+                    return x, y
+        return POOL_R + 1.0, POOL_R + 1.0
+
+    # --- whoever is at the table, thinking ---------------------------------
+    def _clear(self, ax, ay, bx, by, skip):
+        """Nothing on the table within a ball of the line from a to b."""
+        dx, dy = bx - ax, by - ay
+        ll = dx * dx + dy * dy or 1e-9
+        r2 = 4.0 * POOL_R * POOL_R
+        for b in self.balls:
+            if not b[5] or b[4] in skip:
+                continue
+            t = max(0.0, min(1.0, ((b[0] - ax) * dx + (b[1] - ay) * dy) / ll))
+            if (ax + t * dx - b[0]) ** 2 + (ay + t * dy - b[1]) ** 2 < r2:
+                return False
+        return True
+
+    def shots(self, cx, cy, pairs):
+        """Every pot that can be seen from (cx, cy), of these (ball, pocket)
+        pairs: (score, aim, cut, to the ball, ball to pocket)."""
+        out = []
+        for n, p in pairs:
+            b = self.balls[n]
+            px, py = POOL_MOUTHS[p]
+            dx, dy = px - b[0], py - b[1]
+            d2 = math.hypot(dx, dy) or 1e-6
+            ux, uy = dx / d2, dy / d2
+            if p in (1, 4) and abs(uy) < 0.45:
+                continue                # too shallow for a side pocket
+            gx, gy = b[0] - ux * 2.0 * POOL_R, b[1] - uy * 2.0 * POOL_R
+            ex, ey = gx - cx, gy - cy
+            d1 = math.hypot(ex, ey)
+            if d1 < 0.5:
+                continue
+            cut = (ex * ux + ey * uy) / d1
+            if cut < 0.3:
+                continue                # thinner than seventy degrees
+            if not (self._clear(cx, cy, gx, gy, (0, n))
+                    and self._clear(b[0], b[1], px, py, (0, n))):
+                continue
+            score = cut * cut * 100.0 / (1.0 + d1 / 60.0) / (1.0 + d2 / 45.0)
+            out.append((score, math.atan2(ey, ex), cut, d1, d2))
+        return out
+
+    @staticmethod
+    def speed_for(cut, d1, d2):
+        """How hard: the object ball has to get there, so the cue ball has to
+        reach it going fast enough to send it - and a bit over, for luck."""
+        v_obj = pool_speed_for(d2 + 6.0) / max(0.3, cut)
+        v_hit = v_obj / ((1.0 + POOL_KISS) * 0.5)
+        return pool_speed_for(pool_reach(v_hit) + d1) * 1.08
+
+    def think(self, now):
+        """Line up a shot: the best pot in sight, from wherever the cue ball is
+        - or, with it in hand, from wherever makes the easiest one - or, with
+        nothing on, a roll up to one of theirs. Then miss by how little the
+        money matters."""
+        rng = self.rng
+        cue = self.balls[0]
+        targets = self.legal(self.turn)
+        slack = self.aim_off * POOL_SLACK.get(self.stake, 1.0)
+        if not self.broke:
+            if self.in_hand:
+                cue[0], cue[1] = POOL_HEAD - 5.0, POOL_W * 0.5 + rng.uniform(-8.0, 8.0)
+            ap = self.balls[1:]
+            apex = min((b for b in ap if b[5]), key=lambda b: b[0])
+            aim = math.atan2(apex[1] - cue[1], apex[0] - cue[0])
+            plan = (aim + math.radians(rng.gauss(0.0, 0.4)),
+                    0.95 + rng.uniform(0.0, 0.05), 0)
+        else:
+            every = [(n, p) for n in targets for p in range(len(POOL_MOUTHS))]
+            spots = [((cue[0], cue[1]), every)]
+            if self.in_hand:
+                # Straight in behind each pot, near and further back, and a
+                # few anywhere for whatever those miss.
+                spots = []
+                for n, p in every:
+                    b = self.balls[n]
+                    px, py = POOL_MOUTHS[p]
+                    d = math.hypot(px - b[0], py - b[1]) or 1e-6
+                    for back in (9.0, 16.0, 26.0):
+                        spots.append(((b[0] - (px - b[0]) / d * (2 * POOL_R + back),
+                                       b[1] - (py - b[1]) / d * (2 * POOL_R + back)),
+                                      [(n, p)]))
+                spots += [((rng.uniform(POOL_R, POOL_L - POOL_R),
+                            rng.uniform(POOL_R, POOL_W - POOL_R)), every)
+                          for _ in range(12)]
+                spots = ([s_ for s_ in spots if self.fits(*s_[0])]
+                         or [(self._free_spot(), every)])
+            best = None
+            for (sx, sy), pairs in spots:
+                for sh in self.shots(sx, sy, pairs):
+                    if best is None or sh[0] > best[0][0]:
+                        best = (sh, (sx, sy))
+            if best is not None:
+                (_, aim, cut, d1, d2), (sx, sy) = best
+                cue[0], cue[1] = sx, sy
+                v = self.speed_for(cut, d1, d2)
+                power = pool_power_for(v * rng.uniform(0.96, 1.06))
+                plan = (aim + math.radians(rng.gauss(0.0, slack)), power,
+                        rng.choice((0, 0, 0, 1, -1)))
+            else:
+                if self.in_hand:
+                    cue[0], cue[1] = spots[0][0]
+                near = min((self.balls[n] for n in targets),
+                           key=lambda b: (b[0] - cue[0]) ** 2 + (b[1] - cue[1]) ** 2)
+                aim = math.atan2(near[1] - cue[1], near[0] - cue[0])
+                plan = (aim + math.radians(rng.gauss(0.0, slack)), 0.45, 0)
+        self.in_hand = None
+        self.plan = {"aim": plan[0], "power": plan[1], "spin": plan[2],
+                     "from": self.aim, "t0": now, "at": now + rng.uniform(1.6, 2.8)}
+        self.phase = "think"
+
+    def shown_aim(self, now):
+        """Where the cue is pointing on screen: theirs swings round to the shot."""
+        if self.phase != "think" or self.plan is None:
+            return self.aim
+        p = self.plan
+        u = min(1.0, (now - p["t0"]) / max(0.1, (p["at"] - p["t0"]) * 0.7))
+        u = u * u * (3.0 - 2.0 * u)
+        d = (p["aim"] - p["from"] + math.pi) % (2.0 * math.pi) - math.pi
+        return p["from"] + d * u
+
+    def path(self, angle):
+        """Where the cue ball goes off at this angle, if nothing else moves:
+        the first ball it meets - and where that one is sent - or the cushion,
+        and once off it."""
+        cue = self.balls[0]
+        cx, cy = cue[0], cue[1]
+        dx, dy = math.cos(angle), math.sin(angle)
+        best, hit = 1e9, None
+        for b in self.balls[1:]:
+            if not b[5]:
+                continue
+            ox, oy = b[0] - cx, b[1] - cy
+            along = ox * dx + oy * dy
+            off = ox * ox + oy * oy - along * along
+            if along > 0 and off < 4.0 * POOL_R * POOL_R:
+                t = along - math.sqrt(4.0 * POOL_R * POOL_R - off)
+                if t < best:
+                    best, hit = t, b
+        rail = 1e9
+        for v, lo, hi, p in ((dx, POOL_R, POOL_L - POOL_R, cx),
+                             (dy, POOL_R, POOL_W - POOL_R, cy)):
+            if v > 1e-9:
+                rail = min(rail, (hi - p) / v)
+            elif v < -1e-9:
+                rail = min(rail, (lo - p) / v)
+        if hit is not None and best <= rail:
+            gx, gy = cx + dx * best, cy + dy * best
+            nx, ny = (hit[0] - gx) / (2 * POOL_R), (hit[1] - gy) / (2 * POOL_R)
+            tx, ty = dx - (dx * nx + dy * ny) * nx, dy - (dx * nx + dy * ny) * ny
+            return {"end": (gx, gy), "ball": hit[4], "send": (nx, ny),
+                    "glance": (tx, ty)}
+        ex, ey = cx + dx * rail, cy + dy * rail
+        rx, ry = dx, dy
+        if abs(ex - POOL_R) < 1e-6 or abs(ex - (POOL_L - POOL_R)) < 1e-6:
+            rx = -rx
+        if abs(ey - POOL_R) < 1e-6 or abs(ey - (POOL_W - POOL_R)) < 1e-6:
+            ry = -ry
+        return {"end": (ex, ey), "ball": None, "send": (rx, ry), "glance": None}
+
+
+POOL_BALL = {1: "yellow", 2: "royal", 3: "red", 4: "violet", 5: "orange", 6: "leaf",
+             7: "wine"}
+HUSTLER_ART = ["   ___    ",
+               "  [___]  |",
+               "  (o.o)  |",
+               "   )=(   |",
+               "  /| |\\  |",
+               " / | | \\ |",
+               "   | |   |",
+               "   |_|   |",
+               "  _/ \\_  ="]
+
+
+def pool_colour(n):
+    """A ball's colour, by its number: a stripe is the solid eight under it."""
+    if n == 0:
+        return SNOW
+    if n == 8:
+        return mus("dim")
+    return mus(POOL_BALL[n if n < 8 else n - 8])
+
+
+_pool_rooms = {}        # what of the room holds still, by window size
+
+
+def _pool_room_at(width, height, k, seed):
+    """The boards of the floor, worked out once for a window."""
+    key = ("floor", width, height, k, seed)
+    if key not in _pool_rooms:
+        if len(_pool_rooms) > 12:
+            _pool_rooms.clear()
+        _pool_rooms[key] = {"floor": [
+            (x, y, "_" if m & 64 else ".") for y in range(height)
+            for x in range(0, width, k)
+            for m in (_mix(x // (3 * k), y // k, 7311 + seed % 5),) if m % 61 == 0]}
+    return _pool_rooms[key]
+
+
+def _pool_cloth(tx0, ty0, tw, th, ppi, k):
+    """Each cell of the cloth its colour: lit green under the two lamps and
+    dark between, the edge of the light broken up so that it fades."""
+    key = ("cloth", tx0, ty0, tw, th, ppi, k)
+    if key not in _pool_rooms:
+        if len(_pool_rooms) > 12:
+            _pool_rooms.clear()
+        lit_c = mus("felt") | curses.A_REVERSE
+        dark_c = mus("pine") | curses.A_REVERSE
+        felt = {}
+        for y in range(ty0, ty0 + th):
+            fy = (y - ty0 + 0.5) / (ppi * 0.5)
+            for x in range(tx0, tx0 + tw):
+                fx = (x - tx0 + 0.5) / ppi
+                glow = max(math.exp(-((fx - lx) ** 2 + (fy - POOL_W * 0.5) ** 2)
+                                    / 380.0) for lx in POOL_LAMPS)
+                lit = glow > 0.55 or (glow > 0.42 and _mix(x // k, y // k, 7313) % 100
+                                      < (glow - 0.42) * 770)
+                felt[(x, y)] = lit_c if lit else dark_c
+        _pool_rooms[key] = felt
+    return _pool_rooms[key]
+
+
+def render_pool(hall, game, width, height, now):
+    """Inside: the table from above under its two lamps, the cloth lit green
+    and dark between, the wood round it and the pockets black; the balls, the
+    cue, and on your turn where the shot goes. Whoever you are playing stands
+    off to the side if there is room. The table is worked out from the window,
+    so on a big one it grows rather than stretches; the name and what just
+    happened in block letters, the rest plain."""
+    ch = [[" "] * width for _ in range(height)]
+    co = [[0] * width for _ in range(height)]
+    if width < 40 or height < 14:
+        said = "%s: too small to play" % hall["name"]
+        _text(ch, co, height // 2, 1, said[:width - 2], HUD)
+        return ch, co
+    k = big_scale(width, height)
+    rev = curses.A_REVERSE
+    n_neon = len(NEON)
+    seed = hall["seed"]
+    # The floor in the dark, boards holding still, and smoke going over.
+    room = _pool_room_at(width, height, k, seed)
+    for x, y, g in room["floor"]:
+        if 1 <= y < height - 4:
+            ch[y][x], co[y][x] = g, WOOD
+    for w_ in range(10):
+        drift = (now * (1.5 + w_ % 3) + w_ * 37.0) % (width + 30) - 15
+        wy = (w_ * 7 + seed) % max(1, height - 6) + 3
+        for d_ in range(0, 6 * k, 2):
+            x = int(drift + d_)
+            if 0 <= x < width and ch[wy][x] == " " and wy < height - 4:
+                ch[wy][x], co[wy][x] = "~", SMOKE
+    # The name over it all, under the line main() writes along the top.
+    top = 2
+    tube = NEON[seed % n_neon][0]
+    name = hall["name"]
+    if k > 1 and blocks_width(name, k - 1) < width - 4:
+        _blocks(ch, co, 1, (width - blocks_width(name, k - 1)) // 2, name, tube,
+                k - 1, k - 1)
+        top = 5 * (k - 1) + 2
+    else:
+        _text(ch, co, 1, (width - len(name)) // 2, name, tube)
+    # The table: as big as the window lets it be, and the scale caps it.
+    side = 14 * k if width >= 120 else 0
+    rail_c = 2 * k
+    rail_r = k
+    panel = 4
+    ppi = min((width - 2 * rail_c - 2 - side) / POOL_L,
+              (height - top - panel - 2 * rail_r - 1) * 2.0 / POOL_W, 1.45 * k)
+    if ppi < 0.45:
+        _text(ch, co, height // 2, 1, ("%s: too small to play" % name)[:width - 2], HUD)
+        return ch, co
+    tw, th = int(POOL_L * ppi), int(POOL_W * ppi * 0.5)
+    tx0 = (width - side - tw) // 2
+    ty0 = top + rail_r + max(0, (height - top - panel - 2 * rail_r - th) // 2)
+
+    def at(x, y):
+        return tx0 + x * ppi, ty0 + y * ppi * 0.5
+
+    # The rail, wood, with its diamonds.
+    for y in range(ty0 - rail_r, ty0 + th + rail_r):
+        for x in range(tx0 - rail_c, tx0 + tw + rail_c):
+            if 0 <= y < height and 0 <= x < width:
+                ch[y][x], co[y][x] = " ", WOOD | rev
+    for d_ in range(1, 8):
+        x = int(tx0 + d_ * tw / 8.0)
+        for y in (ty0 - rail_r, ty0 + th + rail_r - 1):
+            if 0 <= y < height and d_ != 4:
+                ch[y][x], co[y][x] = "+", WOOD | rev
+    for d_ in range(1, 4):
+        y = int(ty0 + d_ * th / 4.0)
+        for x in (tx0 - rail_c, tx0 + tw + rail_c - 1):
+            if 0 <= x < width:
+                ch[y][x], co[y][x] = "+", WOOD | rev
+    # The cloth: lit green under the lamps and dark between, the edge of the
+    # light broken up so it fades.
+    felt = _pool_cloth(tx0, ty0, tw, th, ppi, k)
+    for (x, y), attr in felt.items():
+        if 0 <= y < height and 0 <= x < width:
+            ch[y][x], co[y][x] = " ", attr
+    # The pockets, cut into the corners and the middle of the long sides.
+    for px, py in ((0, 0), (POOL_L * 0.5, -0.4), (POOL_L, 0), (0, POOL_W),
+                   (POOL_L * 0.5, POOL_W + 0.4), (POOL_L, POOL_W)):
+        sx, sy = at(px, py)
+        rx, ry = max(1.0, 2.3 * ppi), max(0.6, 1.15 * ppi)
+        for y in range(int(sy - ry) - 1, int(sy + ry) + 2):
+            for x in range(int(sx - rx) - 1, int(sx + rx) + 2):
+                if (((x + 0.5 - sx) / rx) ** 2 + ((y + 0.5 - sy) / ry) ** 2 <= 1.0
+                        and 0 <= y < height and 0 <= x < width):
+                    ch[y][x], co[y][x] = " ", 0
+
+    def cell(x, y):
+        """The cell a point of the table is in."""
+        sx, sy = at(x, y)
+        return int(sx), int(sy)
+
+    def mark(sx, sy, g):
+        """A mark on the cloth: dark on the green."""
+        if (sx, sy) in felt and 0 <= sy < height and 0 <= sx < width:
+            ch[sy][sx], co[sy][sx] = g, felt[(sx, sy)]
+
+    def line(x0, y0, dx, dy, length, g, every=1.0):
+        """Marks from a point along the cloth, counted from the cell the point
+        is in, so a line out of a ball leaves from the ball's own row."""
+        ox, oy = cell(x0, y0)
+        for s_ in range(1, int(length / every) + 1):
+            u = s_ * every
+            mark(ox + int(round(dx * u * ppi)), oy + int(round(dy * u * ppi * 0.5)), g)
+
+    cue = game.balls[0]
+    if game.playing and game.phase == "place" and game.in_hand == "kitchen":
+        for y in range(ty0, ty0 + th):
+            mark(cell(POOL_HEAD, 0)[0], y, ":")
+    if game.balls[8][5]:
+        mark(*cell(*POOL_FOOT), "+")
+    aim = game.shown_aim(now)
+    mine = game.playing and game.turn == "you"
+    if mine and game.phase in ("aim", "power") and cue[5]:
+        p = game.path(aim)
+        ex, ey = p["end"]
+        far = math.hypot(ex - cue[0], ey - cue[1])
+        line(cue[0], cue[1], math.cos(aim), math.sin(aim), far, ".",
+             1.0 / max(ppi, 0.5))
+        if p["ball"] is not None:
+            # The ghost: where the cue ball will be when it touches, and the
+            # way the one it hits will go.
+            gx, gy = cell(ex, ey)
+            for a_ in range(16):
+                t_ = a_ * math.pi / 8.0
+                mark(gx + int(round(math.cos(t_) * POOL_R * ppi)),
+                     gy + int(round(math.sin(t_) * POOL_R * ppi * 0.5)), "o")
+            hit = game.balls[p["ball"]]
+            sx_, sy_ = p["send"]
+            g = "-" if abs(sy_) < 0.35 else "|" if abs(sx_) < 0.35 else (
+                "\\" if sx_ * sy_ > 0 else "/")
+            line(hit[0], hit[1], sx_, sy_, 14.0, g, 1.0 / max(ppi, 0.5))
+            gx_, gy_ = p["glance"]
+            gl = math.hypot(gx_, gy_)
+            if gl > 0.1:
+                line(ex, ey, gx_ / gl, gy_ / gl, 7.0 * gl, ",", 1.5 / max(ppi, 0.5))
+        else:
+            line(ex, ey, p["send"][0], p["send"][1], 18.0, ".", 1.5 / max(ppi, 0.5))
+    # The cue, behind the cue ball and drawn back with the power.
+    if game.playing and cue[5] and game.phase in ("aim", "power", "think"):
+        pull = 1.5 + (game.meter(now) * 9.0 if game.phase == "power" else 0.0)
+        dx, dy = -math.cos(aim), -math.sin(aim)
+        ox, oy = cell(cue[0], cue[1])
+        seen = set()
+        for s_ in range(0, int(44.0 * ppi * 1.2)):
+            u = POOL_R + pull + s_ / (ppi * 1.2)
+            sx = ox + int(round(dx * u * ppi))
+            sy = oy + int(round(dy * u * ppi * 0.5))
+            if (sx, sy) in seen or not (top <= sy < height - panel and 0 <= sx < width):
+                continue
+            seen.add((sx, sy))
+            tip = u - POOL_R - pull < 1.2
+            ch[sy][sx] = " "
+            co[sy][sx] = (mus("blue") if tip else mus("tan")) | rev
+    # The balls.
+    rc = max(1.0, POOL_R * ppi)
+    rr = POOL_R * ppi * 0.5
+    for b in game.balls:
+        if not b[5]:
+            continue
+        n = b[4]
+        cx_, cy_ = at(b[0], b[1])
+        colour = pool_colour(n) | rev
+        white = SNOW | rev
+        cells = []
+        if rr < 0.9:
+            # One row: always the same number of cells across, or the balls
+            # would swell and shrink as they roll.
+            y = int(cy_)
+            wide = max(1, int(round(2.0 * rc)))
+            x_lo = int(round(cx_ - wide * 0.5))
+            cells = [(x, y, 0.0) for x in range(x_lo, x_lo + wide)]
+        else:
+            for y in range(int(cy_ - rr), int(cy_ + rr) + 1):
+                for x in range(int(cx_ - rc), int(cx_ + rc) + 1):
+                    ux, uy = (x + 0.5 - cx_) / rc, (y + 0.5 - cy_) / rr
+                    if ux * ux + uy * uy <= 1.0:
+                        cells.append((x, y, uy))
+        mid_x = int(cx_)
+        for x, y, uy in cells:
+            if not (0 <= y < height and 0 <= x < width):
+                continue
+            if n == 0:
+                attr = white
+            elif n > 8:
+                if rr < 0.9:
+                    attr = colour if x == mid_x else white
+                else:
+                    attr = colour if abs(uy) < 0.5 else white
+            else:
+                attr = colour
+            ch[y][x], co[y][x] = " ", attr
+        if n and len(cells) >= 3:
+            label = str(n)
+            y = int(cy_)
+            for i_, c_ in enumerate(label):
+                x = mid_x - len(label) // 2 + i_
+                if 0 <= y < height and 0 <= x < width and co[y][x] != 0:
+                    ch[y][x] = c_
+    # Whoever you are playing, to the side.
+    if side:
+        hx = tx0 + tw + rail_c + side // 2
+        _bar_sprite(ch, co, HUSTLER_ART,
+                    lambda c, m: (mus("tan") if m == 9 and c == "|" else
+                                  mus("blue") if c == "=" else
+                                  GOLD_DIM if c in "o." else HUD),
+                    hx, ty0 + th, k)
+        _text(ch, co, ty0 + th + 1, hx - len(game.name) // 2, game.name, GOLD)
+    # What just happened, in block letters over the table.
+    if game.banner and now - game.banner_at < POOL_SHOW + 0.6:
+        word = game.banner
+        sx_, sy_ = (2 * k, k) if k > 1 else (1, 1)
+        bw = blocks_width(word, sx_)
+        if bw < tw - 2:
+            by = ty0 + th // 2 - 5 * sy_ // 2
+            bx = tx0 + (tw - bw) // 2
+            for y in range(by - 1, by + 5 * sy_ + 1):
+                for x in range(bx - 2, bx + bw + 2):
+                    if 0 <= y < height and 0 <= x < width:
+                        ch[y][x], co[y][x] = " ", 0
+            attr = (NEON[int(now * 6.0) % n_neon][0]
+                    if word.startswith("YOU WIN") else GOLD)
+            _blocks(ch, co, by, bx, word, attr, sx_, sy_)
+        else:
+            _text(ch, co, ty0 + th // 2, tx0 + (tw - len(word)) // 2, word, GOLD)
+    # The panel under the table: whose balls are left, the money, what was said.
+    py0 = height - panel
+    groups = (("YOU", game.groups["you"]), (game.name, game.groups["him"]))
+    x = 1
+    for who, g in groups:
+        _text(ch, co, py0, x, who, GOLD if (who == "YOU") == (game.turn == "you")
+              and game.playing else HUD)
+        x += len(who) + 1
+        if g is None:
+            _text(ch, co, py0, x, "-", HUD)
+            x += 3
+        else:
+            nums = range(1, 8) if g == "solids" else range(9, 16)
+            for n in nums:
+                s_ = str(n)
+                _text(ch, co, py0, x, s_ if game.balls[n][5] else "." * len(s_),
+                      pool_colour(n) | curses.A_BOLD if game.balls[n][5] else HAZE)
+                x += len(s_) + 1
+            if all(not game.balls[n][5] for n in nums):
+                _text(ch, co, py0, x, "8", HUD)
+                x += 2
+        x += 3
+    tally = "$%d a rack   racks: you %d, %s %d" % (game.stake, game.racks[0],
+                                                  game.name.lower(), game.racks[1])
+    _text(ch, co, py0, max(x, width - len(tally) - 1), tally, BULB)
+    if game.said and now - game.said_at < 6.0:
+        _text(ch, co, py0 + 1, 1, ('%s: "%s"' % (game.name, game.said))[:width - 2],
+              STAR_WARM)
+    help_ = ""
+    if not game.playing:
+        if game.over:
+            help_ = (("you took $%d" % (2 * game.stake)) if game.won
+                     else ("%s took the $%d" % (game.name.lower(), game.stake)))
+            help_ += "  -  p racks them again, $%d  -  n the stake" % game.stake
+        else:
+            help_ = ("%s is leaning on a cue  -  p racks them, $%d a rack  -  "
+                     "n the stake" % (game.name.lower(), game.stake))
+    elif game.turn == "him":
+        help_ = "%s is at the table" % game.name.lower()
+    elif game.phase == "place":
+        help_ = ("ball in hand%s: arrows or wasd move it, WASD further  -  p puts "
+                 "it down" % (", behind the line" if game.in_hand == "kitchen" else ""))
+    elif game.phase in ("aim", "power"):
+        spin = {-2: "screw back", -1: "draw", 0: "centre", 1: "follow",
+                2: "follow through"}[game.spin]
+        help_ = "a d aim, A D finer  -  w s spin: %s  -  p the power" % spin
+        if game.phase == "power":
+            wid = 24
+            fill = int(game.meter(now) * wid)
+            bar = "POWER [" + "#" * fill + "-" * (wid - fill) + "]  p shoots"
+            _text(ch, co, py0 + 2, 1, bar, GOLD)
+            help_ = "s backs off  -  spin: %s" % spin
+    _text(ch, co, py0 + 3 if game.phase == "power" else py0 + 2, 1, help_[:width - 2],
+          HUD)
+    if not game.playing and k > 1 and game.over:
+        word = "YOU WIN" if game.won else game.name + " WINS"
+        bw = blocks_width(word, 2 * k)
+        if bw < tw - 2:
+            _blocks(ch, co, ty0 + 2, tx0 + (tw - bw) // 2, word, GOLD, 2 * k, k)
+    return ch, co
+
+
+def draw_pool_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi, edge, cont, now):
+    """One column of a pool hall: low, dark brick, a band of green neon under
+    the roof, and along the bottom the windows, each with a table in it under
+    its green lamp - the lamp hanging over the cloth and the cloth lit."""
+    scale = v.fy / dist
+    hall = b["pool"]
+    n = len(NEON)
+    roof = int(round(v.horizon - (b["height"] - v.eye) * scale))
+    foot = int(round(v.horizon + v.eye * scale))
+    tube = NEON[5 % n][0]
+    if edge:
+        for y in range(r_lo, r_hi + 1):
+            ch[y][sx] = "|"
+            co[y][sx] = FLASH if v.flash > 0.35 else tone_colour("dark", 0.5)
+        return roof, None, foot, None, ()
+    prev_roof, prev_awn, prev_foot = cont[:3]
+    awning = int(round(v.horizon - (FLOOR_H - v.eye) * scale))
+    facade_line(ch, co, sx, roof, prev_roof, r_lo, r_hi, "=",
+                roof_colour(b, dist, v.flash, v.cover))
+    facade_line(ch, co, sx, awning, prev_awn, r_lo, r_hi, "-",
+                FLASH if v.flash > 0.35 else tone_colour("dark", 0.3))
+    band = int(round(v.horizon - ((b["height"] - 0.5) - v.eye) * scale))
+    if r_lo <= band <= r_hi and chase(u * 0.7, now, 1.4):
+        ch[band][sx], co[band][sx] = "=", tube
+    # Brick above the windows, the odd one picked out.
+    for y in range(max(r_lo, band + 1), min(r_hi, awning - 1) + 1):
+        if _mix(int(u * 3.0) + face * 11, y, 7315) % 9 == 0:
+            ch[y][sx], co[y][sx] = ".", tone_colour("dark", 0.6)
+    top = awning + 1
+    if abs(u - hall["u"]) < 0.9 and face == hall["door"]:
+        for y in range(max(r_lo, top), min(r_hi, foot - 1) + 1):
+            ch[y][sx], co[y][sx] = "#", BULB
+    else:
+        # A table to a window - one either side of the door, three along a
+        # wall without one: the lamp hanging over it, its light, the cloth
+        # with a ball or two on it, the legs.
+        if face == hall["door"]:
+            lo = 0.15 if u < hall["u"] else hall["u"] + 0.95
+            span = hall["u"] - 1.1
+        else:
+            lo = int(u / (CELL / 3.0)) * (CELL / 3.0) + 0.08
+            span = CELL / 3.0 - 0.16
+        f = (u - lo) / span
+        if 0.0 < f < 1.0:
+            shade = int(round(v.horizon - ((FLOOR_H - 0.5) - v.eye) * scale))
+            cloth = int(round(v.horizon - (0.85 - v.eye) * scale))
+            over = 0.25 < f < 0.75
+            ball = _mix(int(u * 5.0), face + hall["seed"], 7317)
+            for y in range(max(r_lo, top), min(r_hi, foot - 1) + 1):
+                if y == shade and over:
+                    ch[y][sx] = ("/" if f < 0.31 else "\\" if f > 0.69 else "~")
+                    co[y][sx] = ROU_GREEN
+                elif y < shade and abs(f - 0.5) < 0.04:
+                    ch[y][sx], co[y][sx] = "|", tone_colour("dark", 0.6)
+                elif y == cloth and 0.1 < f < 0.9:
+                    ch[y][sx], co[y][sx] = "=", mus("green")
+                elif y == cloth - 1 and 0.2 < f < 0.8 and ball % 4 == 0:
+                    ch[y][sx], co[y][sx] = "o", pool_colour(1 + (ball >> 4) % 15)
+                elif y > cloth and (abs(f - 0.14) < 0.05 or abs(f - 0.86) < 0.05):
+                    ch[y][sx], co[y][sx] = "|", tone_colour("dark", 0.5)
+                elif shade < y < cloth and 0.3 < f < 0.7:
+                    ch[y][sx], co[y][sx] = ".", BULB_DIM
+    facade_line(ch, co, sx, foot, prev_foot, r_lo, r_hi, "_", CURB)
+    return roof, awning, foot, None, ()
+
+
+POOL_SIGN_BALL = (" .-. ", "( 8 )", " '-' ")
+
+
+def draw_pool_front(ch, co, v, walls, hall, world, now):
+    """POOL over the door, big when you are near enough, the hall's name under
+    it, and beside it a neon cue drawing back and hitting an eight ball, which
+    lights up when it is hit. Screen space, for the casino marquee's reason."""
+    pr = v.project(world[0], world[1], world[2])
+    if pr is None or pr[2] > 80.0:
+        return
+    sx, sy, dist = int(round(pr[0])), int(round(pr[1])), pr[2]
+    n = len(NEON)
+    word = "POOL"
+    big = dist < ARCADE_BIG and big_width(word) + 24 <= v.width
+    w = max((big_width(word) if big else len(word)) + 8, len(hall["name"]) + 4)
+    rows = 7 if big else 3
+    x0, y0 = sx - w // 2, sy - rows
+    tube = NEON[5 % n]
+    for r in range(rows + 1):
+        for x in range(x0, x0 + w):
+            if r in (0, rows) or x in (x0, x0 + w - 1):
+                lit = chase((x - x0 + r) * 0.4, now)
+                put_cell(ch, co, v, walls, x, y0 + r, dist, "o" if lit else ".",
+                         tube[0 if lit else 1])
+            else:
+                put_cell(ch, co, v, walls, x, y0 + r, dist, " ", GOLD_DIM)
+    if big:
+        lx = sx - big_width(word) // 2
+        for dx, dy, kk in big_cells(word):
+            put_cell(ch, co, v, walls, lx + dx, y0 + 1 + dy, dist, "#", tube[0])
+    else:
+        for kk, c in enumerate(word):
+            put_cell(ch, co, v, walls, sx - len(word) // 2 + kk, y0 + 1, dist, c,
+                     tube[0])
+    name = hall["name"]
+    for kk, c in enumerate(name):
+        put_cell(ch, co, v, walls, sx - len(name) // 2 + kk, y0 + rows - 1, dist, c,
+                 GOLD)
+    # The cue draws back slowly and goes in fast; the ball flashes when hit.
+    beat = (now + hall["seed"] % 7) % 2.0
+    back = int(3 * min(1.0, beat / 1.6)) if beat < 1.75 else 0
+    hit = beat >= 1.75 or beat < 0.25
+    bx = x0 + w + 8
+    by = y0 + rows - 2
+    for kk in range(6):
+        put_cell(ch, co, v, walls, bx - 2 - back - 6 + kk, by + 1, dist,
+                 "-" if kk < 5 else ">", mus("tan") if kk < 5 else mus("blue"))
+    for r, line in enumerate(POOL_SIGN_BALL):
+        body = line.strip()
+        lead = len(line) - len(line.lstrip())
+        for kk, c in enumerate(body):
+            # Solid between its edges, or the wall behind shows through it.
+            put_cell(ch, co, v, walls, bx + lead + kk, by + r, dist, c,
+                     FLASH if hit else NEON[(hall["seed"] + 6) % n][0])
+
+
 def bar_lines(say, room):
     """What the bartender says, broken at the spaces to fit."""
     lines = [""]
@@ -24511,7 +25650,8 @@ def fire_near(x, z):
 
 
 # What goes out in a blackout: anything on a facade that is lit by the mains.
-LIGHT_PROPS = {"arcade", "museum", "bowling", "karaoke", "minigolf", "blade", "bulb",
+LIGHT_PROPS = {"arcade", "museum", "bowling", "karaoke", "minigolf", "pool", "blade",
+               "bulb",
                "cinema", "diner", "exchange", "store",
                "hung",
                "lanterns", "lobby", "marquee", "overdoor", "ramenfront", "clubdoor",
@@ -24576,6 +25716,11 @@ def draw_props(ch, co, v, walls, now, wet):
                 if f == b["karaoke"]["door"]:
                     w = face_point(i, j, f, CELL * 0.5, 0.5, FLOOR_H + 0.6)
                     props.append((_d2(v, w), "karaoke", b["karaoke"], w, (nx, nz)))
+                continue
+            if b["pool"] is not None:
+                if f == b["pool"]["door"]:
+                    w = face_point(i, j, f, CELL * 0.5, 0.5, FLOOR_H + 0.6)
+                    props.append((_d2(v, w), "pool", b["pool"], w, (nx, nz)))
                 continue
             if b["minigolf"] is not None:
                 if f == b["minigolf"]["door"]:
@@ -24691,6 +25836,8 @@ def draw_props(ch, co, v, walls, now, wet):
             draw_bowling_front(ch, co, v, walls, s, world, now)
         elif kind == "karaoke":
             draw_karaoke_front(ch, co, v, walls, s, world, now)
+        elif kind == "pool":
+            draw_pool_front(ch, co, v, walls, s, world, now)
         elif kind == "minigolf":
             draw_minigolf_front(ch, co, v, walls, s, world, now)
         elif kind == "exchange":
@@ -27914,6 +29061,7 @@ def plain_front(b):
     return not (b["tree"] or b["club"] is not None or b["casino"] is not None
                 or b["arcade"] is not None or b["bowling"] is not None
                 or b["karaoke"] is not None or b["minigolf"] is not None
+                or b["pool"] is not None
                 or b["temple"] is not None or b["exchange"] is not None
                 or b["museum"] is not None)
 
@@ -28494,7 +29642,8 @@ def _store_fits(i, j, f):
         return False
     return not any(b[k] is not None for k in (
         "casino", "club", "tower", "cinema", "diner", "arcade", "bowling", "karaoke",
-        "minigolf", "temple", "exchange", "warehouse", "center", "landmark", "museum"))
+        "minigolf", "pool", "temple", "exchange", "warehouse", "center", "landmark",
+        "museum"))
 
 
 def store_in_tile(ti, tj):
@@ -29410,8 +30559,8 @@ def venue_at(x, z):
                 continue
             b = lot(i, j)
             for kind in ("casino", "club", "tower", "cinema", "diner", "arcade",
-                         "bowling", "karaoke", "minigolf", "temple", "exchange",
-                         "warehouse", "museum"):
+                         "bowling", "karaoke", "minigolf", "pool", "temple",
+                         "exchange", "warehouse", "museum"):
                 v = b[kind]
                 if v is None:
                     continue
@@ -31279,6 +32428,7 @@ CHEAT_HIDDEN = [
     ("]", "building site", "site"), ("}", "empty lot", "plot"),
     ("(", "fountain show", "fountain"), ('"', "the library", "library"),
     (".", "a flight", "flight"), ("z", "the museum", "museum"),
+    ("U", "the pool hall", "pool"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -32341,6 +33491,8 @@ def find_place(x, z, kind):
         return _doorway(x, z, 2901, "karaoke", KARAOKE_ODDS)
     if kind == "minigolf":
         return _doorway(x, z, 3001, "minigolf", GOLF_ODDS)
+    if kind == "pool":
+        return _doorway(x, z, 7301, "pool", POOL_ODDS)
     if kind == "museum":
         return _museum_spot(x, z)
     if kind == "temple":
@@ -33930,7 +35082,7 @@ TAXI_DESTS = [("the casino", "casino"), ("the club", "club"),
               ("the beach", "beach"), ("the pier", "seapier"),
               ("the launch pad", "launchpad"), ("the harbour", "harbour"),
               ("the tackle shop", "tackle"), ("the fishing boat", "herring"),
-              ("the museum", "museum")]
+              ("the museum", "museum"), ("the pool hall", "pool")]
 DRIVER_SAYS = ["Busy night.", "Where you headed, friend?", "Meter's running.",
                "You see the fireworks over the bay? I saw them once.",
                "I don't go into the woods after dark. Nobody does.",
@@ -40488,6 +41640,13 @@ BOWL_OUT_HUD = " %s  -  p bowls a game  -  x walks out  -  q quit "
 KARA_HUD = " %s  -  j k l sing the notes, on the beat  -  x stops the song "
 GOLF_HUD = (" %s  -  a d aim  -  p the power, p again hits  -  x stops the round ")
 GOLF_OUT_HUD = " %s  -  p plays a round, $%d  -  x walks out  -  q quit "
+POOL_HUD = (" %s  -  a d aim  -  w s spin  -  p the power, p again shoots  "
+            "-  x concedes ")
+POOL_PLACE_HUD = (" %s  -  ball in hand: arrows move it  -  p puts it down  "
+                  "-  x concedes ")
+POOL_WAIT_HUD = " %s  -  %s is at the table  -  x concedes "
+POOL_OUT_HUD = (" %s  -  p racks them, $%d  -  n the stake  -  x walks out  "
+                "-  q quit ")
 KARA_OUT_HUD = (" %s  -  p sings a song, $%d  -  n the next one  -  x walks out  "
                 "-  q quit ")
 ARCADE_HUD = (" in the %s arcade  -  ad choose a game  -  p plays  -  x walks out"
@@ -43534,6 +44693,7 @@ MUS_256 = {
     "pink": 218, "hot": 206, "violet": 135, "plum": 54, "lilac": 183,
     "umber": 95, "ochre": 178, "olive": 100, "peach": 223, "slate": 67,
     "lcd0": 22, "lcd1": 64, "lcd2": 106, "lcd3": 149,
+    "felt": 28,             # the pool hall's cloth, under the lamps
 }
 MUS_RAMP = " .:-=+*#%@"
 
@@ -43552,7 +44712,8 @@ def mus(name):
             "teal": RAIN_FAR, "navy": RAIN_FAR, "umber": BARK, "ochre": GOLD_DIM,
             "olive": GRASS, "peach": STAR_WARM, "slate": RAIN_FAR,
             "lcd0": GRASS, "lcd1": GRASS,
-            "lcd2": FIREFLY, "lcd3": FIREFLY, "dim": HAZE, "dark": HAZE, "ink": HAZE}
+            "lcd2": FIREFLY, "lcd3": FIREFLY, "dim": HAZE, "dark": HAZE, "ink": HAZE,
+            "felt": GRASS}
     return near.get(name, NEON[0][0] if name in ("hot", "pink") else NEON[0][1])
 
 
@@ -45545,6 +46706,9 @@ def main(stdscr):
     at_golf = False
     golf = None                 # a round of minigolf, while you are at the course
     golf_best = {}              # your best round at each course, for the session
+    at_pool = False
+    cues = None                 # the table you are at in the pool hall
+    pool_tables = {}            # each hall's table, and the racks won there, a session
     at_temple = False
     at_mission = False
     mission_cam = 0             # which camera mission control's screen is on
@@ -46434,7 +47598,7 @@ def main(stdscr):
                 if said:
                     note, note_at = said, now
             elif ((wheel is not None or at_arcade or at_bar is not None or at_bowl
-                   or at_kara or at_golf or tiki is not None or at_mission
+                   or at_kara or at_golf or at_pool or tiki is not None or at_mission
                    or shopping is not None or told is not None)
                   and key in (ord("z"), ord("Z"))):
                 _big_screens[0] = not _big_screens[0]     # big screens, off and on
@@ -46542,6 +47706,25 @@ def main(stdscr):
                     golf.start(now)
                 else:
                     note, note_at = "a round is $%d" % GOLF_COST, now
+            elif at_pool and cues.playing:
+                # A rack on: every key is the table's, and x gives it up.
+                if key in (ord("x"), ord("X")):
+                    cues.concede(now)
+                else:
+                    cues.key({curses.KEY_LEFT: "left", ord("a"): "left",
+                              ord("A"): "fine_left", curses.KEY_RIGHT: "right",
+                              ord("d"): "right", ord("D"): "fine_right",
+                              curses.KEY_UP: "up", ord("w"): "up", ord("W"): "UP",
+                              curses.KEY_DOWN: "down", ord("s"): "down",
+                              ord("S"): "DOWN", ord("p"): "act", ord("P"): "act",
+                              ord(" "): "act"}.get(key, ""), now)
+            elif at_pool and key in (ord("p"), ord("P")):
+                if wallet.take(cues.stake):
+                    cues.start(now)
+                else:
+                    note, note_at = "the stake is $%d a rack" % cues.stake, now
+            elif at_pool and key in (ord("n"), ord("N")):
+                cues.next_stake(now)
             elif at_arcade and play["game"] is not None:
                 # Playing: the keys are the game's, but for x, which leaves.
                 g_ = play["game"]
@@ -47158,6 +48341,15 @@ def main(stdscr):
             golf = None
         elif golf is None:
             golf = Minigolf()
+        at_pool = venue is not None and venue[0] == "pool"
+        if not at_pool:
+            if cues is not None and cues.playing:
+                cues.concede(now)       # walked out on a rack: it is theirs
+            cues = None
+        elif cues is None:
+            cues = pool_tables.setdefault(venue[1]["seed"], Pool(venue[1]["seed"]))
+            if not cues.over:
+                cues.say("hello", now)
         at_temple = venue is not None and venue[0] == "temple"
         at_mission = venue is not None and venue[0] == "mission"
         if venue is None or venue[0] != "telescope":
@@ -47371,6 +48563,17 @@ def main(stdscr):
                                      golf_best.get(seed))
             hud = (GOLF_HUD % venue[1]["name"].lower() if golf.playing
                    else GOLF_OUT_HUD % (venue[1]["name"].lower(), GOLF_COST))
+        elif venue is not None and venue[0] == "pool":
+            cues.update(now)
+            if cues.payout:
+                wallet.give(cues.payout)
+                cues.payout = 0
+            ch, co = render_pool(venue[1], cues, width, height, now)
+            hall_ = venue[1]["name"].lower()
+            hud = (POOL_OUT_HUD % (hall_, cues.stake) if not cues.playing
+                   else POOL_WAIT_HUD % (hall_, cues.name.lower()) if cues.turn == "him"
+                   else POOL_PLACE_HUD % hall_ if cues.phase == "place"
+                   else POOL_HUD % hall_)
         elif venue is not None and venue[0] == "karaoke":
             kara.update(now)
             ch, co = render_karaoke(venue[1], kara, width, height, now)

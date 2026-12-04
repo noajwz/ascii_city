@@ -449,6 +449,29 @@ def cases(run, report):
             [(F1, .5), (b"\x01l", 1.5), (b"p", .4), (b"a", .2), (b"d", .2),
              (b"p", .5), (b"p", 4.0), (b"z", .3), (b"x", .4), (b"s", .5)],
             cols=mg_size[0], rows=mg_size[1]))
+    # The pool hall: rack them, put the cue ball down, aim, spin, the power
+    # and the shot, big off and on, give up the rack, and x out.
+    for ph_size in ((110, 34), (300, 90)):
+        ph_st, ph_out = run(
+            [(F1, .5), (b"\x01U", 1.5), (b"n", .3), (b"p", .5), (b"d", .2),
+             (b"p", .4), (b"a", .2), (b"D", .2), (b"w", .2), (b"p", .5), (b"p", 5.0),
+             (b"z", .3), (b"z", .3), (b"x", 1.0), (b"x", 1.5)],
+            cols=ph_size[0], rows=ph_size[1])
+        ph_ok = report("a rack of pool, %dx%d" % ph_size, ph_st, ph_out)
+        ph_plain = ANSI.sub(b"", ph_out).decode("utf-8", "replace")
+        # Curses sends only what changed, so a line can arrive in pieces: go
+        # by what came after what. x in a rack gives it up rather than walking
+        # out, so the street's line after the rack's means both x's did theirs.
+        if ph_ok and ph_out and not ("racks: you 0" in ph_plain
+                                     and "p the power" in ph_plain
+                                     and ph_plain.rfind("ws walk")
+                                     > ph_plain.rfind("concedes") > 0
+                                     # the cloth: reverse-video blanks drawn
+                                     and re.search(rb"7m(\x1b\[[0-9;]*m)* {8}",
+                                                   ph_out)):
+            print("    no rack, no shot, not given up, or not out")
+            ph_ok = False
+        ok &= ph_ok
     ok &= report("a jump off a roof takes you off the roof", *run(
         [(F1, .5), (b"\x01^", 1.5)] + [(b"\x1bOA", .3)] * 6
         + [(b"", 7.0), (F1, .4), (b"\x01c", 1.0), (b"w", .3)], cols=110, rows=34))

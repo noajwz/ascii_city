@@ -208,7 +208,7 @@ for _, name, kind in ac.CHEAT_PLACES + ac.CHEAT_HIDDEN:
     if kind in ("inside", "clubdoor", "club", "ramen", "tower", "escape", "cinema",
                 "diner", "billboard", "highway", "arcade", "claw", "roofparty",
                 "exchange", "metro", "bar", "lowroof", "bowling", "lair", "pilot",
-                "karaoke", "minigolf"):
+                "karaoke", "minigolf", "pool"):
         # These are meant to put you nose to the door - and a club fronts an
         # alley on purpose, so there is nowhere to stand back to.
         continue
@@ -2150,7 +2150,7 @@ check("and no two differ only by case", not case_twins_, " ".join(sorted(case_tw
 # it and somewhere you can stand.
 stuck_ = []
 for kind_ in ("inside", "ramen", "diner", "arcade", "exchange", "temple", "cinema",
-              "karaoke", "bowling", "minigolf", "lemonade", "telescope", "claw",
+              "karaoke", "bowling", "minigolf", "pool", "lemonade", "telescope", "claw",
               "striker"):
     sp_ = ac.find_place(x0, z0, kind_)
     if sp_ is None:
@@ -7381,6 +7381,273 @@ for back_ in (7.0, 11.0, 15.0):
     if mg["name"] in "\n".join("".join(r_) for r_ in mg_ch):
         mg_seen += 1
 check("the course's name is up over its gate", mg_seen >= 2, str(mg_seen))
+
+# --- the pool hall -------------------------------------------------------------------
+ph_sp = ac.find_place(x0, z0, "pool")
+ph_v = ac.venue_at(ph_sp[0], ph_sp[1])
+check("the taxi's pool hall puts you in its door", ph_v is not None
+      and ph_v[0] == "pool" and ph_v[1]["name"] in ac.POOL_NAMES
+      and ("the pool hall", "pool") in ac.TAXI_DESTS)
+ph_all = [ac.lot(i_, j_)["pool"] for i_ in range(-400, 400) for j_ in range(-400, 400)
+          if not ac.is_open(i_, j_) and ac._mix(i_, j_, 7301) % ac.POOL_ODDS == 0
+          and ac.lot(i_, j_)["pool"] is not None]
+check("a few about, by different names", len(ph_all) > 20
+      and len({a_["name"] for a_ in ph_all}) >= 6, str(len(ph_all)))
+ph = ph_v[1]
+ph_rng = random.Random(7)
+ph_b = ac.pool_rack(ph_rng)
+ph_pairs = [(a_, b_) for n_, a_ in enumerate(ph_b) for b_ in ph_b[n_ + 1:]]
+check("a rack: sixteen balls in order, none on another, the eight in the middle",
+      [b_[4] for b_ in ph_b] == list(range(16))
+      and all(math.hypot(a_[0] - b_[0], a_[1] - b_[1]) >= 2 * ac.POOL_R
+              for a_, b_ in ph_pairs)
+      and abs(ph_b[8][1] - ac.POOL_W / 2) < 0.1
+      and abs(ph_b[8][0] - (ac.POOL_FOOT[0] + 2 * 2 * ac.POOL_R * 0.866)) < 0.3)
+ph_back = sorted(ph_b[1:], key=lambda b_: -b_[0])[:5]
+ph_corner = [min(ph_back, key=lambda b_: b_[1])[4], max(ph_back, key=lambda b_: b_[1])[4]]
+check("and a solid and a stripe in its back corners",
+      sorted(ac.pool_group(n_) for n_ in ph_corner) == ["solids", "stripes"])
+
+
+def ph_table(cue, balls):
+    """A game on a table with only these on it: {number: (x, y)}."""
+    g_ = ac.Pool(0, random.Random(1))
+    g_.balls = [[cue[0], cue[1], 0.0, 0.0, 0, True]] + [
+        [0.0, 0.0, 0.0, 0.0, n_, False] for n_ in range(1, 16)]
+    for n_, (bx_, by_) in balls.items():
+        g_.balls[n_] = [bx_, by_, 0.0, 0.0, n_, True]
+    g_.playing, g_.turn, g_.broke = True, "you", True
+    return g_
+
+
+def ph_settle(g_, cap=40.0):
+    t_ = 0
+    while g_.step() and t_ < cap / ac.POOL_DT:
+        t_ += 1
+    return g_
+
+
+ph_in = []
+for pw_ in (0.3, 0.6, 1.0):
+    for p_, (mx_, my_) in enumerate(ac.POOL_MOUTHS):
+        d_ = math.hypot(50 - mx_, 25 - my_)
+        ux_, uy_ = (50 - mx_) / d_, (25 - my_) / d_
+        o_ = 12.0 if p_ in (1, 4) else 20.0
+        ox_, oy_ = mx_ + ux_ * o_, my_ + uy_ * o_
+        g_ = ph_table((ox_ + ux_ * 15, oy_ + uy_ * 15), {1: (ox_, oy_)})
+        g_.shoot(math.atan2(-uy_, -ux_), pw_, 0, 0.0)
+        ph_settle(g_)
+        ph_in.append(1 in g_.shot["down"])
+check("straight in drops, in all six pockets, soft or hard", all(ph_in), str(ph_in))
+ph_up, ph_off = 0, 0
+for a_ in (0.3, 0.6, 1.1, 2.0, 2.9):
+    g_ = ph_table((20.0, 13.0), {})
+    g_.shoot(a_, 1.0, 0, 0.0)
+    ph_e = 1e18
+    for _ in range(int(20 / ac.POOL_DT)):
+        if not g_.step():
+            break
+        e_ = g_.balls[0][2] ** 2 + g_.balls[0][3] ** 2
+        ph_up += e_ > ph_e + 1e-6
+        ph_off += g_.balls[0][5] and not (-1.5 < g_.balls[0][0] < ac.POOL_L + 1.5
+                                          and -1.5 < g_.balls[0][1] < ac.POOL_W + 1.5)
+        ph_e = e_
+check("round the cushions it only ever slows, and is on the table or in a pocket",
+      ph_up == 0 and ph_off == 0, "%d %d" % (ph_up, ph_off))
+ph_after = []
+for sp_ in (-2, 0, 2):
+    g_ = ph_table((30.0, 25.0), {1: (50.0, 25.0)})
+    g_.shoot(0.0, 0.5, sp_, 0.0)
+    while g_.shot["first"] is None:
+        g_.step()
+    for _ in range(40):
+        g_.step()
+    ph_after.append(g_.balls[0][2])
+check("full in the face: draw comes back, stun stops, follow goes on",
+      ph_after[0] < -10 and abs(ph_after[1]) < 5 and ph_after[2] > 10,
+      str([round(a_) for a_ in ph_after]))
+
+
+def ph_judge(g_, first, down, brk=False):
+    """What a shot with this outcome comes to: the balls in down go down."""
+    mine = g_.groups[g_.turn]
+    g_.shot = {"first": first, "down": list(down), "break": brk,
+               "cleared": mine is not None and g_.left(g_.turn) == 0}
+    for n_ in down:
+        g_.balls[n_][5] = False
+    g_.phase = "roll"
+    g_.judge(0.0)
+    return g_
+
+
+g_ = ph_judge(ph_table((20, 25), {1: (40, 25), 9: (60, 20), 8: (70, 30)}), 1, [0])
+check("a scratch is a foul: their turn, the cue ball in their hand, back on the cloth",
+      g_.turn == "him" and g_.in_hand == "anywhere" and g_.banner == "SCRATCH"
+      and g_.balls[0][5])
+g_ = ph_judge(ph_table((20, 25), {1: (40, 25), 2: (45, 30), 9: (60, 20), 8: (70, 30)}),
+              1, [1])
+check("first one down on an open table is your group, and you go again",
+      g_.groups == {"you": "solids", "him": "stripes"} and g_.turn == "you")
+g_.groups = {"you": "solids", "him": "stripes"}
+ph_judge(g_, 9, [])
+check("hit theirs first and it is a foul", g_.turn == "him" and g_.in_hand == "anywhere")
+g_ = ph_table((20, 25), {2: (40, 25), 9: (60, 20), 8: (70, 30)})
+g_.groups = {"you": "solids", "him": "stripes"}
+ph_judge(g_, 2, [9])
+check("only theirs down is the end of your turn, no foul", g_.turn == "him"
+      and g_.in_hand is None)
+g_ = ph_table((20, 25), {2: (40, 25), 8: (70, 30)})
+g_.groups = {"you": "solids", "him": "stripes"}
+ph_judge(g_, 2, [8])
+check("the eight early loses the rack", g_.over and g_.won is False and g_.racks == [0, 1]
+      and g_.payout == 0)
+g_ = ph_table((20, 25), {8: (70, 30), 9: (60, 20)})
+g_.groups = {"you": "solids", "him": "stripes"}
+ph_judge(g_, 8, [8])
+check("the eight after your seven wins it, and pays the pot", g_.over and g_.won
+      and g_.payout == 2 * g_.stake and g_.banner == "YOU WIN")
+g_ = ph_table((20, 25), {8: (70, 30), 9: (60, 20)})
+g_.groups = {"you": "solids", "him": "stripes"}
+ph_judge(g_, 8, [8, 0])
+check("but down with the cue ball after it, it loses", g_.over and not g_.won)
+g_ = ph_table((20, 25), {8: (95, 45), 3: (60, 20), 12: (62, 30)})
+ph_judge(g_, 3, [8, 3], brk=True)
+check("the eight on the break comes back to the spot, and the table stays open",
+      g_.balls[8][5] and abs(g_.balls[8][1] - ac.POOL_FOOT[1]) < 0.1
+      and g_.groups["you"] is None and g_.turn == "you" and not g_.over)
+g_ = ac.Pool(ph["seed"], random.Random(3))
+g_.start(0.0)
+check("you break first, from behind the line", g_.turn == "you"
+      and g_.phase == "place" and g_.in_hand == "kitchen")
+g_.key("right", 0.0)
+for _ in range(10):
+    g_.key("fine_right", 0.0)
+check("and the cue ball stays behind it while you place it",
+      g_.balls[0][0] <= ac.POOL_HEAD)
+g_.key("act", 0.0)
+check("put down, it points at the rack", g_.phase == "aim" and abs(g_.aim) < 0.05)
+g_.key("left", 0.0)
+ph_a = g_.aim
+g_.key("fine_right", 0.0)
+check("a d turn it, A D turn it finer", abs((ph_a - g_.aim) % (2 * math.pi)
+                                              - (2 * math.pi - ac.POOL_FINE)) < 1e-6)
+g_.key("up", 0.0)
+g_.key("up", 0.0)
+g_.key("up", 0.0)
+check("w is follow, up to two", g_.spin == 2)
+g_.key("act", 0.0)
+g_.key("down", 0.1)
+check("s backs off the power", g_.phase == "aim")
+g_.key("act", 1.0)
+g_.key("act", 1.0 + ac.POOL_METER / 2)
+check("p p and it is on its way, at full power at the top of the meter",
+      g_.phase == "roll" and math.hypot(g_.balls[0][2], g_.balls[0][3])
+      > ac.POOL_FAST * 0.95)
+# Whoever is at the table: they play down to the money. Racks played out by
+# their thinking on both sides, at the least and the most.
+ph_shots = {}
+ph_bad = []
+for st_ in (0, len(ac.POOL_STAKES) - 1):
+    n_shots = 0
+    for rs_ in range(5):
+        g_ = ac.Pool(rs_, random.Random(100 + rs_))
+        g_.stake_i = st_
+        g_.start(0.0)
+        t_ = 0.0
+        while (g_.playing or g_.phase == "show") and t_ < 1500.0:
+            if g_.turn == "you" and g_.phase in ("place", "aim"):
+                g_.think(t_)
+            ph_was = g_.phase
+            t_ += 1 / 15
+            g_.update(t_)
+            n_shots += ph_was == "roll" and g_.phase != "roll"
+            if any(b_[5] and not (-1.5 <= b_[0] <= ac.POOL_L + 1.5
+                                  and -1.5 <= b_[1] <= ac.POOL_W + 1.5)
+                   for b_ in g_.balls):
+                ph_bad.append("off the table")
+        if g_.playing:
+            ph_bad.append("never finished")
+        if sum(g_.racks) != 1:
+            ph_bad.append("no winner")
+    ph_shots[st_] = n_shots
+check("every rack played out has a winner, and nothing leaves the table", not ph_bad,
+      " ".join(ph_bad))
+check("and they shoot straighter for more money",
+      ph_shots[len(ac.POOL_STAKES) - 1] < ph_shots[0], str(ph_shots))
+g_ = ph_table((20, 25), {9: (60, 25)})
+g_.turn, g_.in_hand = "him", "anywhere"
+g_.groups = {"you": "solids", "him": "stripes"}
+g_.think(0.0)
+check("with the cue ball in hand, they set up a pot", g_.fits(*g_.balls[0][:2])
+      and g_.plan is not None and g_.plan["power"] > 0.05)
+g_ = ac.Pool(0)
+ph_st = g_.stake
+g_.next_stake(0.0)
+check("n is the next stake, and round again",
+      g_.stake == ac.POOL_STAKES[(ac.POOL_STAKES.index(ph_st) + 1) % len(ac.POOL_STAKES)])
+g_.start(0.0)
+g_.concede(1.0)
+check("x gives up the rack, and the money", g_.over and not g_.won and g_.racks == [0, 1]
+      and g_.payout == 0 and g_.breaker == "him")
+# Every stage of a rack, at every size.
+for w_, h_ in ((80, 24), (60, 20), (44, 16), (40, 14), (39, 13), (20, 8), (110, 34),
+               (160, 45), (299, 87), (300, 90), (451, 133), (333, 101)):
+    g_ = ac.Pool(ph["seed"], random.Random(4))
+    ac.render_pool(ph, g_, w_, h_, 0.0)
+    g_.start(0.0)
+    ac.render_pool(ph, g_, w_, h_, 0.0)
+    g_.key("act", 0.0)
+    ac.render_pool(ph, g_, w_, h_, 0.0)
+    g_.key("act", 0.0)
+    ac.render_pool(ph, g_, w_, h_, 0.5)
+    g_.key("act", 0.5)
+    for t_ in (0.6, 1.5, 3.0):
+        g_.update(t_)
+        ac.render_pool(ph, g_, w_, h_, t_)
+    g_.banner, g_.banner_at = "TWO-BIT TESS HAS STRIPES", 3.0
+    ac.render_pool(ph, g_, w_, h_, 3.1)
+    g_.turn = "him"
+    g_.think(3.2)
+    ac.render_pool(ph, g_, w_, h_, 3.5)
+    g_.concede(4.0)
+    ac.render_pool(ph, g_, w_, h_, 4.0)
+check("the table draws at every size, every stage of a rack", True)
+g_ = ac.Pool(ph["seed"], random.Random(4))
+g_.start(0.0)
+g_.key("act", 0.0)
+ph_txt = "\n".join("".join(r_) for r_ in ac.render_pool(ph, g_, 160, 45, 0.0)[0])
+check("on your turn: the aim line and the ghost ball, and how to shoot",
+      "....." in ph_txt and "o" in ph_txt and "p the power" in ph_txt
+      and "$%d a rack" % g_.stake in ph_txt)
+ph_big = "\n".join("".join(r_) for r_ in ac.render_pool(ph, g_, 300, 90, 0.0)[0])
+check("its name in block letters big, and plain small", ph["name"] not in ph_big
+      and ph["name"] in ph_txt)
+
+
+def ph_cloth(w_, h_):
+    ac._pool_rooms.clear()
+    ac.MUS["felt"], ac.MUS["pine"] = 9001, 9002
+    co_ = ac.render_pool(ph, g_, w_, h_, 0.0)[1]
+    del ac.MUS["felt"], ac.MUS["pine"]
+    ac._pool_rooms.clear()
+    return sum(1 for r_ in co_ for c_ in r_ if c_ in (9001, 9002))
+
+
+ph_small, ph_large = ph_cloth(160, 45), ph_cloth(300, 90)
+ac._big_screens[0] = False
+ph_z = ph_cloth(300, 90)
+ac._big_screens[0] = True
+check("big, the table grows; z puts the small one back", ph_large > 3 * ph_small
+      and ph_z < ph_small * 1.2, "%d %d %d" % (ph_small, ph_large, ph_z))
+ph_x, ph_z_, ph_yaw = ph_sp
+ph_seen = 0
+for back_ in (6.0, 10.0, 14.0):
+    ph_ch, _, _ = ac.render_street(ac.View(ph_x - math.sin(ph_yaw) * back_,
+                                           ph_z_ - math.cos(ph_yaw) * back_,
+                                           ph_yaw, 160, 45), 300.0)
+    if ph["name"] in "\n".join("".join(r_) for r_ in ph_ch):
+        ph_seen += 1
+check("the hall's name is up over its door", ph_seen >= 2, str(ph_seen))
 
 # --- the tunnels, and who is down there ------------------------------------------
 sw_start = next((i_, j_) for i_ in range(-20, 20) for j_ in range(-20, 20)
