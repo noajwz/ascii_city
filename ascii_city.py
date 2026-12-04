@@ -45593,7 +45593,11 @@ def main(stdscr):
                         pass
                     x += 2
                     continue
-                if c != " " and not (y == height - 1 and x == width - 1):
+                # A blank is skipped - erase() has cleared it - unless it is
+                # reverse video, where the blank is the colour: the corner
+                # store's white, the rocket's body, the pool hall's cloth.
+                if ((c != " " or row_co[x] & curses.A_REVERSE)
+                        and not (y == height - 1 and x == width - 1)):
                     try:
                         stdscr.addch(y, x, c, row_co[x])
                     except curses.error:

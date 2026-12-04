@@ -107,7 +107,8 @@ climb and the landing, which are the parts to watch.
   way out and the Earth on the way home.
 - **Outside** (`v`): beside her, near enough that what is left of her is a good part of the
   picture; `rk_draw_rocket()` draws the stack turned to her pitch - white, dark bands at the
-  joins, ASCII down the booster - the flame (longer and wider the thinner the air), the chutes,
+  joins (reverse-video blanks, which reached the terminal only from 2026-12-04: see The
+  corner store), ASCII down the booster - the flame (longer and wider the thinner the air), the chutes,
   and coming in the air on fire round the shield.
 - **The map** (`rk_map()`): the body you are about and its air, your orbit from the elements
   with A and P and their heights, the Moon and its path when they are in it, the prediction

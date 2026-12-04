@@ -40,3 +40,10 @@ letters on a big window, nothing else changes - the room is worked out at the si
 `m` on the panel (AND THE REST) stands you across the pavement from the nearest one; a few steps
 forward is the door. It does not change the street walk's cost: 17.0 ms against 17.2 before, at
 300x90.
+
+**Until 2026-12-04 none of the white reached the terminal.** The store was built and checked
+headless, where a reverse-video blank is a cell like any other; but `main()`'s `blit()` skips
+blanks (`erase()` has cleared them), so the room, the window and the sign's white were
+black on screen and only their glyphs showed. `blit()` now draws a blank that is reverse
+video. Found building the pool hall, whose cloth is the same; a pty case looks for the
+reverse-video runs. The rocket's white body (`rk_draw_rocket()`) had the same trouble.
