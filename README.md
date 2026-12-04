@@ -30,8 +30,8 @@ nothing saved.
 - **Weather that runs itself** — rain that comes and goes, rare and violent storms, fog nights,
   snow, a blackout, and a night sky with its own character every night.
 - **Places to go into** — a casino, an arcade with six games, a bowling alley, a karaoke bar,
-  minigolf, a pool hall, a stock exchange, a cinema, a club, a temple, a library, ramen shops, a
-  diner, rooftop bars and more.
+  minigolf, a pool hall, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
+  ramen shops, a diner, rooftop bars and more.
 - **A plane to fly** — real handling, a full cockpit, a tower that talks you down, an autopilot,
   flight plans to other airports, crosswinds, and thunderstorms out there you can fly into.
 - **A river** with piers, rowing boats and a carnival, and a bay with a suspension bridge and a
@@ -177,8 +177,8 @@ And two things outside the terminal:
 - **Weather that runs itself** — rain that comes and goes, rare and violent storms, fog nights,
   snow, a blackout, and a night sky with its own character every night.
 - **Places to go into** — a casino, an arcade with six games, a bowling alley, a karaoke bar,
-  minigolf, a pool hall, a stock exchange, a cinema, a club, a temple, a library, ramen shops, a
-  diner, rooftop bars and more.
+  minigolf, a pool hall, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
+  ramen shops, a diner, rooftop bars and more.
 - **A plane to fly** — real handling, a full cockpit, a tower that talks you down, an autopilot,
   flight plans to other airports, crosswinds, and thunderstorms out there you can fly into.
 - **A river** with piers, rowing boats and a carnival, and a bay with a suspension bridge and a
@@ -262,6 +262,11 @@ the city is infinite, identical every time you walk back to it, and held in no m
   the eight ball over the door. Inside, eight-ball for money against whoever is at the table:
   sixteen real balls off the cushions and into the pockets, follow and draw, and an opponent
   who plays down to the stake - sloppy for ten dollars, sharp for two hundred and fifty.
+- **An aquarium**, one great window lit blue on the street with a manta going by in it. Inside,
+  a dark hall walked round in first person where the only light is the tanks: the reef, the kelp
+  forest, a glass tunnel with the open sea on both sides and over your head - sharks, a manta
+  and a turtle passing above you - the jellies, the deep, and at the very end the giant squid's
+  window, if you wait.
 - **A stock exchange**, its ticker running across the front in green and red, and inside a trading
   floor with sixteen made-up stocks to buy and sell as they move every thirty seconds — bull and
   bear markets, sectors and hot streaks.

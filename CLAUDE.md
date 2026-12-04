@@ -88,6 +88,7 @@ or change something. Notes cross-reference each other by title ("see The univers
 - `karaoke-bar.md` - The karaoke bar
 - `minigolf-course.md` - The minigolf course
 - `pool-hall.md` - The pool hall
+- `aquarium.md` - The aquarium, and the tunnel under the sea
 - `rooftop-bar.md` - The rooftop bar
 - `up-the-fire-escapes.md` - Up the fire escapes
 - `pictures.md` - The pictures

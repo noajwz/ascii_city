@@ -3775,7 +3775,7 @@ def lot(i, j):
         b["club"] = b["casino"] = b["tower"] = b["cinema"] = None
         b["diner"] = b["billboard"] = b["arcade"] = b["exchange"] = None
         b["bowling"] = b["karaoke"] = b["minigolf"] = b["pool"] = None
-        b["temple"] = b["warehouse"] = b["museum"] = None
+        b["temple"] = b["warehouse"] = b["museum"] = b["aquarium"] = None
         if d is INDUSTRIAL:
             wh = zone_warehouse(*zone_home("industrial", i, j))
             if wh is not None and (i, j) == wh[:2]:
@@ -4027,6 +4027,22 @@ def lot(i, j):
                                "name": MUSEUM_NAMES[(_mix(i, j, 5905) >> 9)
                                                     % len(MUSEUM_NAMES)],
                                "seed": _mix(i, j, 5907) % 9973, "height": MUSEUM_H}
+        # The aquarium the same way, after it and only where it is not.
+        if (_mix(i, j, 8101) % AQUA_ODDS == 0 and not b["tree"] and not d["park"]
+                and d not in (INDUSTRIAL, STRIP, AIRPORT, UNIVERSITY, SUBURBS)
+                and d["name"] != "financial"
+                and approach_cap(i, j) is None and seafront_cap(i, j) is None
+                and all(b[k_] is None for k_ in (
+                    "casino", "club", "tower", "cinema", "diner", "arcade", "bowling",
+                    "karaoke", "minigolf", "pool", "temple", "exchange", "warehouse",
+                    "billboard", "center", "landmark", "museum"))):
+            face = _road_face(i, j, (_mix(i, j, 8103) >> 9) % 4)
+            if face is not None:
+                b["height"] = AQUA_H
+                b["aquarium"] = {"door": face, "u": CELL * 0.5, "i": i, "j": j,
+                                 "name": AQUA_NAMES[(_mix(i, j, 8105) >> 9)
+                                                    % len(AQUA_NAMES)],
+                                 "seed": _mix(i, j, 8107) % 9973, "height": AQUA_H}
         _lots[key] = b
     return b
 
@@ -11092,6 +11108,9 @@ def draw_wall_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi,
     if b["minigolf"] is not None:
         return draw_minigolf_column(ch, co, v, sx, dist, b, face, u,
                                     r_lo, r_hi, edge, cont, now)
+    if b["aquarium"] is not None:
+        return draw_aquarium_column(ch, co, v, sx, dist, b, face, u,
+                                    r_lo, r_hi, edge, cont, now)
     if b["museum"] is not None:
         return draw_museum_column(ch, co, v, sx, dist, b, face, u,
                                   r_lo, r_hi, edge, cont, now)
@@ -11964,6 +11983,10 @@ def collect_glow(v, now, wet):
                 if f == b["museum"]["door"]:
                     p = face_point(i, j, f, CELL * 0.5, 1.0, 0.0)
                     _spill(glow, p[0], p[2], 6.0, BULB_DIM)
+                continue
+            if b["aquarium"] is not None:
+                p = face_point(i, j, f, CELL * 0.5, 1.0, 0.0)
+                _spill(glow, p[0], p[2], 6.5, mus("navy"))
                 continue
             if b["temple"] is not None:
                 if f == b["temple"]["door"]:
@@ -21626,7 +21649,7 @@ def climbable(i, j, f):
             and b["bowling"] is None and b["karaoke"] is None
             and b["minigolf"] is None and b["pool"] is None
             and b["temple"] is None and b["warehouse"] is None
-            and b["museum"] is None):
+            and b["museum"] is None and b["aquarium"] is None):
         return False
     # And only off a roof that is the high point of its corner: climbed from
     # an alley, the first ones put you face to face with the wall of a taller
@@ -25650,8 +25673,8 @@ def fire_near(x, z):
 
 
 # What goes out in a blackout: anything on a facade that is lit by the mains.
-LIGHT_PROPS = {"arcade", "museum", "bowling", "karaoke", "minigolf", "pool", "blade",
-               "bulb",
+LIGHT_PROPS = {"arcade", "museum", "aquarium", "bowling", "karaoke", "minigolf", "pool",
+               "blade", "bulb",
                "cinema", "diner", "exchange", "store",
                "hung",
                "lanterns", "lobby", "marquee", "overdoor", "ramenfront", "clubdoor",
@@ -25696,6 +25719,11 @@ def draw_props(ch, co, v, walls, now, wet):
                 if f == b["exchange"]["door"]:
                     w = face_point(i, j, f, CELL * 0.5, 0.5, TICKER_HIGH + 0.3)
                     props.append((_d2(v, w), "exchange", b["exchange"], w, (nx, nz)))
+                continue
+            if b["aquarium"] is not None:
+                if f == b["aquarium"]["door"]:
+                    w = face_point(i, j, f, CELL * 0.5, 0.5, 4.9)
+                    props.append((_d2(v, w), "aquarium", b["aquarium"], w, (nx, nz)))
                 continue
             if b["museum"] is not None:
                 if f == b["museum"]["door"]:
@@ -25828,6 +25856,8 @@ def draw_props(ch, co, v, walls, now, wet):
             draw_cinema_front(ch, co, v, walls, s, world, now)
         elif kind == "museum":
             draw_museum_front(ch, co, v, walls, s, world, now)
+        elif kind == "aquarium":
+            draw_aquarium_front(ch, co, v, walls, s, world, now)
         elif kind == "temple":
             draw_temple_front(ch, co, v, walls, s, world, now)
         elif kind == "arcade":
@@ -29063,7 +29093,7 @@ def plain_front(b):
                 or b["karaoke"] is not None or b["minigolf"] is not None
                 or b["pool"] is not None
                 or b["temple"] is not None or b["exchange"] is not None
-                or b["museum"] is not None)
+                or b["museum"] is not None or b["aquarium"] is not None)
 
 
 RAMEN_APART = 60.0     # no two ramen shops nearer each other than this
@@ -29643,7 +29673,7 @@ def _store_fits(i, j, f):
     return not any(b[k] is not None for k in (
         "casino", "club", "tower", "cinema", "diner", "arcade", "bowling", "karaoke",
         "minigolf", "pool", "temple", "exchange", "warehouse", "center", "landmark",
-        "museum"))
+        "museum", "aquarium"))
 
 
 def store_in_tile(ti, tj):
@@ -30560,7 +30590,7 @@ def venue_at(x, z):
             b = lot(i, j)
             for kind in ("casino", "club", "tower", "cinema", "diner", "arcade",
                          "bowling", "karaoke", "minigolf", "pool", "temple",
-                         "exchange", "warehouse", "museum"):
+                         "exchange", "warehouse", "museum", "aquarium"):
                 v = b[kind]
                 if v is None:
                     continue
@@ -32428,7 +32458,7 @@ CHEAT_HIDDEN = [
     ("]", "building site", "site"), ("}", "empty lot", "plot"),
     ("(", "fountain show", "fountain"), ('"', "the library", "library"),
     (".", "a flight", "flight"), ("z", "the museum", "museum"),
-    ("U", "the pool hall", "pool"),
+    ("U", "the pool hall", "pool"), ("Q", "the aquarium", "aquarium"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -33495,6 +33525,8 @@ def find_place(x, z, kind):
         return _doorway(x, z, 7301, "pool", POOL_ODDS)
     if kind == "museum":
         return _museum_spot(x, z)
+    if kind == "aquarium":
+        return _aqua_spot(x, z)
     if kind == "temple":
         return _temple_spot(x, z)
     if kind in ("industrial", "site", "warehouse", "plot"):
@@ -35082,7 +35114,8 @@ TAXI_DESTS = [("the casino", "casino"), ("the club", "club"),
               ("the beach", "beach"), ("the pier", "seapier"),
               ("the launch pad", "launchpad"), ("the harbour", "harbour"),
               ("the tackle shop", "tackle"), ("the fishing boat", "herring"),
-              ("the museum", "museum"), ("the pool hall", "pool")]
+              ("the museum", "museum"), ("the pool hall", "pool"),
+              ("the aquarium", "aquarium")]
 DRIVER_SAYS = ["Busy night.", "Where you headed, friend?", "Meter's running.",
                "You see the fireworks over the bay? I saw them once.",
                "I don't go into the woods after dark. Nobody does.",
@@ -46053,6 +46086,914 @@ def draw_museum_front(ch, co, v, walls, mu, world, now):
                                  "@" if beat else "#", ROU_RED)
 
 
+# --- the aquarium ------------------------------------------------------------
+# Asked for on 2026-12-04, with "definitely the tunnel tank to walk under".
+# A dark hall walked round in first person, the way the museum is, where the
+# only light is the tanks; and the further in, the deeper the water: the reef
+# and the kelp in the lobby, the open sea in a glass tunnel overhead, the
+# jellies, then the deep, and at the very end the giant squid's window. The
+# creatures are the sea's own, the ones the fishing boat and the submarine
+# find. Each one swims where it is by a function of the time, so nothing is
+# kept, and a tank is drawn where the ray meets its glass.
+AQUA_ODDS = 1400        # one ordinary building on a street in this many is one
+AQUA_H = 9.0
+AQUA_FEE = 12           # a ticket, at the door
+AQUA_NAMES = ["THE BLUE HALL", "CITY AQUARIUM", "THE TIDE HOUSE", "DEEP WATER",
+              "THE GLASS SEA", "HARBOUR AQUARIUM"]
+AQUA_WALK = 5.0         # indoors, units a second; W hurries
+AQUA_BODY = 0.6         # how near a wall you get
+AQUA_TALL = 4.6         # the ceiling, and the top of the tunnel
+AQUA_GLASS = (0.45, 3.9)                 # a tank's window, from here to here
+AQUA_NEAR = 6.0         # near enough to a tank for its plaque, and a closer look
+# The rooms, x0, z0, x1, z1, one after another going in; the door is at z = 0.
+AQUA_LOBBY = (-6.0, 0.0, 6.0, 14.0)
+AQUA_TUNNEL = (-2.5, 14.0, 2.5, 36.0)
+AQUA_JELLY = (-8.0, 36.0, 8.0, 48.0)
+AQUA_DEEP = (-6.0, 48.0, 6.0, 64.0)
+AQUA_ROOMS = (AQUA_LOBBY, AQUA_TUNNEL, AQUA_JELLY, AQUA_DEEP)
+# The way through from one to the next, x0, z0, x1, z1.
+AQUA_DOORS = ((-1.9, 13.0, 1.9, 15.0), (-1.9, 35.0, 1.9, 37.0),
+              (-1.3, 47.0, 1.3, 49.0))
+AQUA_HUD = " the aquarium  -  %s "
+
+
+def _aq_flip(row):
+    """A creature drawn facing right, turned to face left."""
+    swap = {"<": ">", ">": "<", "(": ")", ")": "(", "/": "\\", "\\": "/", "{": "}",
+            "}": "{", "[": "]", "]": "["}
+    return "".join(swap.get(c, c) for c in reversed(row))
+
+
+def _aq_art(rows):
+    w = max(len(r) for r in rows)
+    right = [r.ljust(w) for r in rows]
+    return right, [_aq_flip(r) for r in right]
+
+
+# The creatures, drawn facing right: (rows, what colour each glyph is).
+AQUA_ART = {
+    "clown": (_aq_art(["  _| _|  ", "><(|((|'>", "  `| `|  "]),
+              lambda c: "white" if c == "|" else "orange"),
+    "tang": (_aq_art(["  ___,  ", "><(___'>", "  ```   "]),
+             lambda c: "gold" if c in "'," else "royal"),
+    "angel": (_aq_art([" /\\  ", "><-'>", " \\/  "]),
+              lambda c: "ink" if c == "-" else "yellow"),
+    "minnow": (_aq_art(["><>"]), lambda c: "light"),
+    "seahorse": (_aq_art([" _  ", "(o\\ ", " )| ", "(_/ "]), lambda c: "amber"),
+    "sardine": (_aq_art(["=>"]), lambda c: "ice"),
+    "shark": (_aq_art(["       /\\         ",
+                       "\\____/  \\______   ",
+                       " >____________ o\\>",
+                       "/      \\/         "]),
+              lambda c: "white" if c == "o" else "slate"),
+    "manta": (_aq_art(["   _.--.__    ", "<=-'__.--.__'>"]),
+              lambda c: "grey"),
+    "turtle": (_aq_art(["   ____    ", " _/####\\_o ", "  /    \\   "]),
+               lambda c: "olive" if c == "#" else "leaf"),
+    "tuna": (_aq_art(["\\=-->"]), lambda c: "sky"),
+    "jelly": (([" .--. ", "(    )", " )()( ", "( )( )", " ) (  "],
+               [" .--. ", "(____)", " |||| ", " |||| ", " |||| "]), None),
+    "nettle": ((["  __  ", " (__) ", " )||( ", " ( )( ", " ) (  ", " ( )  "],
+                ["  __  ", " (__) ", " |||| ", " |||| ", " |||| ", " |||| "]), None),
+    "angler": (_aq_art([" .--*", "/  o\\", "\\_/VV"]),
+               lambda c: "gold" if c == "*" else "white" if c in "Vo" else "umber"),
+    "lantern": (_aq_art(["-o>"]), lambda c: "cyan" if c == "o" else "slate"),
+    "frilled": (_aq_art(["~~~~~~=<{"]), lambda c: "rose" if c in "{<" else "umber"),
+    "barreleye": (_aq_art([" (oo)", "><__>"]),
+                  lambda c: "lime" if c == "o" else "grey"),
+    "squid": (_aq_art(["~~ ~~~~ __________________       ",
+                       "~~~~~~~/   ____________   \\___   ",
+                       " ~~~ ~<   (  (  @  )  )        > ",
+                       "~~~~~~~\\___\\__________/____/     ",
+                       "  ~~ ~~~                         "]),
+              lambda c: "gold" if c == "@" else "red" if c == "~" else "wine"),
+}
+
+# The tanks: where each is set in a wall (axis, at, from, to, which way it
+# faces into the room), how it is lit, and what swims in it: (kind, how many,
+# how big - a world unit is about the height of your hand to your elbow - how
+# fast, and between what heights of the window, as fractions).
+AQUA_TANKS = [
+    {"name": "THE REEF", "wall": ("x", -6.0, 4.0, 13.0, (1, 0)), "water": "lit",
+     "line": "Clownfish, tangs and angelfish, among the coral of a warm shallow sea.",
+     "swim": [("clown", 3, 0.3, 0.6, 0.3, 0.6), ("tang", 3, 0.42, 0.9, 0.4, 0.8),
+              ("angel", 2, 0.6, 0.5, 0.35, 0.75), ("minnow", 6, 0.18, 1.4, 0.55, 0.9)],
+     "floor": "coral"},
+    {"name": "THE KELP FOREST", "wall": ("x", 6.0, 4.0, 13.0, (-1, 0)), "water": "lit",
+     "line": "Kelp grows half a metre a day. A shoal of sardines turns as one.",
+     "swim": [("sardine", 14, 0.16, 1.1, 0.35, 0.75),
+              ("seahorse", 2, 0.6, 0.12, 0.2, 0.5)],
+     "floor": "kelp"},
+    {"name": "THE OPEN SEA", "wall": ("x", -2.5, 14.0, 36.0, (1, 0)), "water": "open",
+     "line": "Overhead and either side: sharks, rays and turtles, out in the blue.",
+     "swim": [("shark", 2, 0.9, 1.6, 0.4, 0.8), ("manta", 1, 0.6, 1.0, 0.55, 0.85),
+              ("tuna", 8, 0.2, 2.4, 0.3, 0.6), ("turtle", 1, 0.7, 0.6, 0.15, 0.45)],
+     "floor": "sand"},
+    {"name": "THE OPEN SEA", "wall": ("x", 2.5, 14.0, 36.0, (-1, 0)), "water": "open",
+     "line": "Overhead and either side: sharks, rays and turtles, out in the blue.",
+     "swim": [("shark", 1, 1.1, 1.3, 0.5, 0.85), ("tuna", 10, 0.2, 2.2, 0.45, 0.8),
+              ("manta", 1, 0.55, 0.8, 0.2, 0.5)],
+     "floor": "sand"},
+    {"name": "MOON JELLIES", "wall": ("x", -8.0, 38.0, 46.0, (1, 0)), "water": "jelly",
+     "line": ("No brain, no heart and no bones, and they have been here 500 million"
+              " years."),
+     "swim": [("jelly", 6, 1.0, 0.15, 0.15, 0.85)], "floor": None},
+    {"name": "SEA NETTLES", "wall": ("x", 8.0, 38.0, 46.0, (-1, 0)), "water": "jelly",
+     "line": "Their sting is in the long tentacles. They drift where the water goes.",
+     "swim": [("nettle", 5, 1.2, 0.12, 0.2, 0.8)], "floor": None},
+    {"name": "THE DEEP", "wall": ("x", -6.0, 50.0, 62.0, (1, 0)), "water": "deep",
+     "line": "A thousand metres down: no light but what the fish make.",
+     "swim": [("angler", 1, 0.55, 0.15, 0.3, 0.6),
+              ("lantern", 12, 0.14, 0.7, 0.2, 0.9)],
+     "floor": None},
+    {"name": "THE TRENCH", "wall": ("x", 6.0, 50.0, 62.0, (-1, 0)), "water": "deep",
+     "line": "The frilled shark has looked like this for eighty million years.",
+     "swim": [("frilled", 1, 0.3, 0.35, 0.3, 0.7), ("barreleye", 2, 0.4, 0.2, 0.4, 0.8),
+              ("lantern", 6, 0.14, 0.6, 0.2, 0.9)],
+     "floor": None},
+    {"name": "THE GIANT SQUID", "wall": ("z", 64.0, -5.0, 5.0, (0, -1)),
+     "water": "deep",
+     "line": "Eyes as big as dinner plates. Wait, and watch the dark.",
+     "swim": [("squid", 1, 2.6, 0.35, 0.3, 0.6), ("lantern", 5, 0.14, 0.5, 0.2, 0.9)],
+     "floor": None},
+]
+# Over the tunnel: what passes over your head, (kind, how high over the glass,
+# across, how fast down the length of it, and when).
+AQUA_OVER = [("manta", 1.2, -0.6, 1.3, 0.0), ("shark", 1.6, 0.8, 1.9, 7.0),
+             ("turtle", 0.9, 0.2, 0.8, 15.0), ("shark", 2.2, -1.0, 1.6, 21.0),
+             ("tuna", 1.0, 1.1, 3.2, 3.0), ("tuna", 1.1, 0.7, 3.0, 3.4),
+             ("tuna", 1.3, 1.4, 3.1, 3.8), ("manta", 1.8, 0.9, 1.1, 30.0)]
+# And seen from under them, through the tunnel's roof.
+AQUA_UNDER = {
+    "manta": ["__          __", "\\ `--.__.--' /", " `-._    _.-' ", "     `||'     ",
+              "      ||      "],
+    "shark": ["      /\\      ", " ____/  \\____ ", "<____    ____>", "     \\  /     ",
+              "      \\/      "],
+    "turtle": [" _      _ ", "( )____( )", "  (####)  ", " _(####)_ ", "(_)    (_)"],
+    "tuna": ["<=>"],
+}
+AQUA_DESK = MUSEUM_DESK
+AQUA_BENCH = MUSEUM_BENCH
+
+
+def aqua_walls():
+    """The walls: (axis, where, from, to). Tanks are set into some of them."""
+    walls = [("z", 0.0, -9.0, -1.6), ("z", 0.0, 1.6, 9.0)]
+    for (x0, z0, x1, z1), nxt in zip(AQUA_ROOMS, AQUA_ROOMS[1:] + (None,)):
+        walls += [("x", x0, z0, z1), ("x", x1, z0, z1)]
+        if nxt is None:
+            walls.append(("z", z1, x0, x1))
+        else:
+            walls += [("z", z1, x0, nxt[0]), ("z", z1, nxt[2], x1)]
+    return [w for w in walls if w[3] - w[2] > 1e-6]
+
+
+_aqua_walls = aqua_walls()
+AQUA_STUFF = [("desk", 4.2, 2.4, 1.1), ("bench", 0.0, 57.0, 1.0)]
+
+
+def aqua_open(x, z):
+    """Can you stand here: in a room, or in the way from one to the next."""
+    b = AQUA_BODY
+    inside = any(x0 + b <= x <= x1 - b and z0 + b <= z <= z1 - b
+                 for x0, z0, x1, z1 in AQUA_ROOMS)
+    inside = inside or any(x0 + b <= x <= x1 - b and z0 <= z <= z1
+                           for x0, z0, x1, z1 in AQUA_DOORS)
+    if not inside:
+        return abs(x) < 1.0 and -0.2 < z < 1.0      # the way out
+    return all((x - sx) ** 2 + (z - sz) ** 2 > (r + b * 0.4) ** 2
+               for _, sx, sz, r in AQUA_STUFF)
+
+
+def aqua_swimmers(n, now):
+    """Where everything in a tank is now, in the tank's own terms: (kind,
+    along the glass, height, how big, facing +1 or -1, a seed), back to front."""
+    tank = AQUA_TANKS[n]
+    _, _, lo, hi, _ = tank["wall"]
+    g0, g1 = AQUA_GLASS if tank["water"] != "open" else (0.0, AQUA_TALL)
+    out = []
+    for k, (kind, count, size, speed, b0, b1) in enumerate(tank["swim"]):
+        rows = AQUA_ART[kind][0][0]
+        wide = size * len(rows[0]) / len(rows) * 0.5
+        span = max(0.1, hi - lo - wide - 0.2)
+        school = kind in ("sardine", "tuna", "minnow", "lantern")
+        lead = _mix(n, k, 7401)
+        for m in range(count):
+            seed = _mix(n * 31 + k, m, 7403)
+            if school:
+                # A shoal: one way between them, each a little off it.
+                ph = (lead % 997) / 997.0
+                du = ((seed % 100) / 100.0 - 0.5) * size * 7.0
+                dh = (((seed >> 8) % 100) / 100.0 - 0.5) * 0.5
+                wob = 0.08 * math.sin(now * 3.0 + m)
+            else:
+                ph, du, dh, wob = (seed % 997) / 997.0, 0.0, 0.0, 0.0
+            if kind == "squid":
+                # Out of the dark now and then, slowly across, and back into it.
+                p = (now + (seed % 60)) % 75.0
+                if p > 30.0:
+                    continue
+                u = lo - wide + (hi - lo + wide) * p / 30.0
+                bob = 0.5 + 0.5 * math.sin(now * 0.2)
+                h = g0 + (g1 - g0) * (b0 + (b1 - b0) * bob)
+                out.append((kind, u, h, size, 1, seed))
+                continue
+            if kind in ("jelly", "nettle"):
+                # They drift: up a little with each pulse, and sink back.
+                u = lo + 0.3 + span * (0.5 + 0.45 * math.sin(now * speed * 0.3
+                                                             + ph * 6.3))
+                h = g0 + (g1 - g0) * (b0 + (b1 - b0) * (0.5 + 0.5 * math.sin(
+                    now * speed + ph * 6.3)))
+                out.append((kind, u, h, size, 1, seed))
+                continue
+            pace = speed * (0.8 + 0.4 * ((seed >> 4) % 100) / 100)
+            period = 2.0 * span / max(0.01, pace)
+            p = ((now / period) + ph) % 1.0
+            face = 1 if p < 0.5 else -1
+            u = lo + 0.1 + span * (p * 2.0 if p < 0.5 else 2.0 - p * 2.0) + du
+            u = max(lo + 0.05, min(hi - wide - 0.05, u))
+            f = 0.5 + 0.5 * math.sin(now * 0.31 + ph * 9.0)
+            h = g0 + (g1 - g0) * (b0 + (b1 - b0) * f) + dh + wob
+            out.append((kind, u, h, size, face, seed))
+    out.sort(key=lambda s: s[3])       # the little ones behind
+    return out
+
+
+_aq_inks = {}           # (colour, how) -> attribute: a cell asks a lot
+
+
+def aq_ink(name, rev=False):
+    """A museum colour, solid or not, remembered: the tanks ask per cell."""
+    key = (name, rev, len(MUS))
+    got = _aq_inks.get(key)
+    if got is None:
+        if len(_aq_inks) > 200:
+            _aq_inks.clear()
+        got = _aq_inks[key] = mus(name) | (curses.A_REVERSE if rev else 0)
+    return got
+
+
+def _aq_colour(name, water):
+    """A creature's colour: filled and in front of the light in a lit tank,
+    glowing on the dark in a dark one."""
+    if water in ("lit", "open", "jelly"):
+        return aq_ink(name, True)
+    return aq_ink(name) | curses.A_BOLD
+
+
+def aqua_col(n, u, now):
+    """What a column of tank n's glass has that does not change up it - the
+    coral's height and colour, the kelp, whether bubbles go up it - and its
+    colours, worked out once for all its cells."""
+    tank = AQUA_TANKS[n]
+    water = tank["water"]
+    g0, g1 = AQUA_GLASS if water != "open" else (0.0, AQUA_TALL)
+    floor = tank["floor"]
+    coral = kelp = None
+    if floor == "coral":
+        k = int(u / 0.55 + 900)
+        top = (0.07 + 0.08 * abs(math.sin(u * 3.1 + k))
+               + (_mix(k, 2, 7405) % 100) / 900.0)
+        hue = ("red", "hot", "violet", "orange", "yellow")[_mix(k, 3, 7435) % 5]
+        coral = (top, aq_ink(hue, True), int(u * 14.0 + 900))
+    elif floor == "kelp":
+        k = int(u / 0.9 + 900)
+        kelp = (k * 0.9 - 900 * 0.9 + 0.45, k, 0.92 - (_mix(k, 1, 7407) % 30) / 100.0,
+                aq_ink("leaf" if k % 2 else "olive", True))
+    stream = int(u * 4.0 + 900)
+    bubbles = (abs(u * 4.0 + 900 - stream - 0.5) < 0.09
+               and _mix(stream, 5, 7411) % 5 == 0)
+    if water == "open":
+        inks = (aq_ink("navy", True), aq_ink("navy", True), aq_ink("teal", True),
+                aq_ink("teal", True))
+    elif water == "lit":
+        inks = (aq_ink("navy", True), aq_ink("teal", True), aq_ink("sea", True),
+                aq_ink("sky", True))
+    elif water == "jelly":
+        # Lit from below, the light going slowly round the colours.
+        hue = ("navy", "plum", "navy", "ink")[int(now / 9.0 + n) % 4]
+        inks = (aq_ink(hue, True),) * 4
+    else:
+        inks = None
+    return (water, g0, 1.0 / (g1 - g0), floor, coral, kelp, bubbles, stream, inks,
+            aq_ink("tan", True), int(u * 30.0 + 900), int(u * 6.0 + 900))
+
+
+def aqua_water(n, u, h, now, col=None):
+    """What is in tank n at a point of its glass, behind whatever swims there:
+    (glyph, colour). Light coming down through lit water, the bottom, the
+    kelp, the dark of the deep."""
+    if col is None:
+        col = aqua_col(n, u, now)
+    water, g0, inv, floor, coral, kelp, bubbles, stream, inks, sand, u30, u6 = col
+    f = (h - g0) * inv
+    if water == "deep":
+        # Dark, and what falls through it.
+        if _mix(u6, int((h + now * 0.05) * 6.0), 7413) % 41 == 0:
+            return ".", aq_ink("dim")
+        return " ", 0
+    if floor is not None and f < 0.04:
+        return ".", sand
+    if coral is not None and f < coral[0]:
+        # Heads of coral along the bottom, each its own colour, uneven.
+        m = _mix(coral[2], int(h * 9.0), 7433)
+        return ("#&Yw*%"[m % 6] if m % 4 == 0 else " "), coral[1]
+    if kelp is not None and f < kelp[2]:
+        sway = 0.18 * math.sin(now * 0.8 + kelp[1] * 1.7 + f * 3.0) * f
+        if abs(u - kelp[0] - sway) < 0.1:
+            return ("(" if sway < 0 else ")"), kelp[3]
+    if water == "jelly":
+        return " ", inks[0]
+    # Lighter at the top, where the light comes in, and the bands of it broken
+    # up where they meet, so that it shades.
+    fj = f
+    if min(abs(f - 0.2), abs(f - 0.45), abs(f - 0.55), abs(f - 0.88)) < 0.05:
+        fj = f + ((_mix(u30, int(h * 30.0), 7431) % 100) / 100.0 - 0.5) * 0.1
+    ink = inks[3 if fj > 0.88 else 2 if fj > 0.55 else 1 if fj > 0.2 else 0]
+    if water == "open":
+        ink = inks[2 if fj > 0.45 else 0]
+    if f > 0.82 and _mix(int(u * 4.0 + now * 2.0 + 900), int(f * 30), 7409) % 6 == 0:
+        return "~", ink
+    if bubbles and (h - now * 0.7 + stream) % 0.5 < 0.07:
+        return "o", ink                 # bubbles, going up in a thin stream
+    return " ", ink
+
+
+def aqua_creature(kind, cu, ch_, size, face, seed, u, h, s, water, now, px, py):
+    """The glyph of a creature at a point, or None: cu, ch_ its left end and
+    middle height, s which way along the glass is to the right on screen, px
+    and py how much of the glass a cell of the screen is."""
+    (right, left), colours = AQUA_ART[kind]
+    rows = right
+    if kind in ("jelly", "nettle"):
+        rows = right if (now * 0.9 + seed % 7) % 2.0 < 1.0 else left
+        face = 1
+    else:
+        rows = right if face * s > 0 else left
+    wide = size * len(rows[0]) / len(rows) * 0.5
+    du = (u - cu) / wide
+    if s < 0:
+        du = 1.0 - du
+    dh = (ch_ + size * 0.5 - h) / size
+    if not (0.0 <= du < 1.0 and 0.0 <= dh < 1.0):
+        return None
+    fu, fh = du * len(rows[0]), dh * len(rows)
+    g = rows[int(fh)][int(fu)]
+    if g == " ":
+        return None
+    # Up close a glyph of it is many cells of the screen: the creature is a
+    # shape of its colour, and its marks are one cell each, in the middle.
+    cw, chh = wide / len(rows[0]), size / len(rows)
+    mark = g
+    if water != "deep" and (cw > 1.6 * px or chh > 1.6 * py) and not (
+            abs(fu % 1.0 - 0.5) * cw <= px * 0.5
+            and abs(fh % 1.0 - 0.5) * chh <= py * 0.5):
+        mark = " "
+    if colours is None:                 # a jelly: its own light, going round
+        hue = (("hot", "violet", "cyan", "rose")[(seed + int(now / 6.0)) % 4]
+               if kind == "jelly" else "amber")
+        return mark, _aq_colour(hue, water)
+    name = colours(g)
+    if water == "deep" and name not in ("cyan", "gold", "lime", "rose", "white"):
+        return mark, aq_ink(name)          # only the lights are bright down there
+    return mark, _aq_colour(name, water)
+
+
+class Aquarium:
+    """A visit: where you are in it, and the tank you have your nose to."""
+
+    def __init__(self, venue, now):
+        self.venue, self.t0, self.clock = venue, now, now
+        self.x, self.z, self.yaw = 0.0, 1.4, 0.0
+        self.fwd = self.side = self.spin = 0.0
+        self.vf = self.vs = 0.0
+        self.f_until = self.s_until = 0.0
+        self.turn, self.turn_t0, self.turn_until = 0, 0.0, 0.0
+        self.close = None
+
+    def key(self, key, now):
+        """A key. "out" if it takes you back out to the street."""
+        left = key in (curses.KEY_LEFT, ord("a"), ord("A"))
+        right = key in (curses.KEY_RIGHT, ord("d"), ord("D"))
+        back = key in (27, ord("x"), ord("X"))
+        if self.close is not None:
+            if back or key in (10, 13, curses.KEY_ENTER, ord("e"), ord("s"),
+                               curses.KEY_DOWN):
+                self.close = None
+            elif left or right:
+                self.close = (self.close + (1 if right else -1)) % len(AQUA_TANKS)
+                self.stand_at(self.close)
+            return None
+        if back:
+            return "out"
+        hold = now + TURN_FIRST
+        if key in (curses.KEY_UP, ord("w"), ord("W")):
+            self.vf = AQUA_WALK * (1.8 if key == ord("W") else 1.0)
+            self.f_until = hold if now > self.f_until else now + KEY_GRACE
+        elif key in (curses.KEY_DOWN, ord("s"), ord("S")):
+            self.vf = -AQUA_WALK * (1.4 if key == ord("S") else 0.8)
+            self.f_until = hold if now > self.f_until else now + KEY_GRACE
+        elif key in (ord(","), ord(".")):
+            self.vs = AQUA_WALK * (0.8 if key == ord(".") else -0.8)
+            self.s_until = hold if now > self.s_until else now + KEY_GRACE
+        elif left or right:
+            d = 1 if right else -1
+            if d != self.turn or now > self.turn_until:
+                self.turn, self.turn_t0, self.turn_until = d, now, hold
+            else:
+                self.turn_until = max(self.turn_until, now + KEY_GRACE)
+        elif key in (10, 13, curses.KEY_ENTER, ord("e"), ord("E"), ord(" ")):
+            got = self.facing()
+            if got is not None:
+                self.close = got
+        return None
+
+    def stand_at(self, n):
+        """In front of a tank, looking at it."""
+        axis, at, lo, hi, (fx, fz) = AQUA_TANKS[n]["wall"]
+        mid = (lo + hi) * 0.5
+        wx, wz = (at, mid) if axis == "x" else (mid, at)
+        for d in (2.2, 1.8, 1.4, 3.0):
+            x, z = wx + fx * d, wz + fz * d
+            if aqua_open(x, z):
+                break
+        self.x, self.z, self.yaw = x, z, math.atan2(-fx, -fz)
+
+    def facing(self):
+        """The tank you are stood at and looking into, if you are."""
+        best = None
+        for n, tank in enumerate(AQUA_TANKS):
+            axis, at, lo, hi, (fx, fz) = tank["wall"]
+            if axis == "x":
+                gap, along = (self.x - at) * fx, self.z
+            else:
+                gap, along = (self.z - at) * fz, self.x
+            if not (0.0 < gap < AQUA_NEAR and lo - 1.0 < along < hi + 1.0):
+                continue
+            off = abs(_wrap(math.atan2(-fx, -fz) - self.yaw))
+            if off < 0.9 and (best is None or gap + off * 3 < best[0]):
+                best = (gap + off * 3, n)
+        return None if best is None else best[1]
+
+    def step(self, now):
+        """A frame of walking about. "out" if you walked out of the door."""
+        dt = max(0.0, min(0.1, now - self.clock))
+        self.clock = now
+        if self.close is not None:
+            self.fwd = self.side = self.spin = 0.0
+            return None
+        want = turn_rate(self.turn, self.turn_t0, self.turn_until, now)
+        if not want:
+            self.turn = 0
+        self.spin += (want - self.spin) * min(1.0, dt * TURN_EASE)
+        self.yaw += self.spin * dt
+        ease = min(1.0, dt * 10.0)
+        self.fwd += ((self.vf if now < self.f_until else 0.0) - self.fwd) * ease
+        self.side += ((self.vs if now < self.s_until else 0.0) - self.side) * ease
+        dx = (math.sin(self.yaw) * self.fwd + math.cos(self.yaw) * self.side) * dt
+        dz = (math.cos(self.yaw) * self.fwd - math.sin(self.yaw) * self.side) * dt
+        if aqua_open(self.x + dx, self.z):
+            self.x += dx
+        if aqua_open(self.x, self.z + dz):
+            self.z += dz
+        return "out" if self.z < 0.3 and dz < 0.0 else None
+
+    def hint(self):
+        if self.close is not None:
+            return "a d the next tank  -  x steps back"
+        if self.facing() is not None:
+            return "enter: your nose to the glass  -  wasd walks  -  x leaves"
+        return "wasd walks, ,. steps  -  x leaves"
+
+
+def aqua_exit(aq):
+    """On the pavement in front of the doors, a few steps clear of them."""
+    nx, nz = FACES[aq["door"]]
+    for out in (4.5, 4.0, 5.0, 3.5):
+        p = face_point(aq["i"], aq["j"], aq["door"], aq["u"], out, 0.0)
+        if can_stand(p[0], p[2]):
+            break
+    return p[0], p[2], math.atan2(nx, nz)
+
+
+def _aq_glass(n, u, h, s, swim, now, px=0.05, py=0.1, col=None):
+    """Tank n at a point of its glass: whatever swims there, or the water."""
+    if swim:
+        water = AQUA_TANKS[n]["water"]
+        for kind, cu, ch_, size, face, seed in reversed(swim):
+            got = aqua_creature(kind, cu, ch_, size, face, seed, u, h, s, water, now,
+                                px, py)
+            if got is not None:
+                return got
+    return aqua_water(n, u, h, now, col)
+
+
+def _aq_column_swim(swim, u):
+    """Of everything in a tank, what could be in this column of its glass."""
+    out = []
+    for c in swim:
+        rows = AQUA_ART[c[0]][0][0]
+        wide = c[3] * len(rows[0]) / len(rows) * 0.5
+        if c[1] - 0.05 <= u <= c[1] + wide + 0.05:
+            out.append(c)
+    return out
+
+
+def render_aquarium(aq, width, height, now):
+    """The halls: a raycaster of their own, as the museum's. The walls are dark
+    and the tanks are the light; in the tunnel the glass goes up over you and
+    what swims over passes overhead."""
+    if aq.close is not None:
+        return render_tank(aq, width, height, now)
+    ch = [[" "] * width for _ in range(height)]
+    co = [[0] * width for _ in range(height)]
+    if width < 24 or height < 10:
+        _text(ch, co, height // 2, 1, "~ the aquarium ~"[:width - 2], RAIN)
+        return ch, co
+    v = View(aq.x, aq.z, aq.yaw, width, height, eye=1.7)
+    v.horizon = int(height * 0.5)
+    x0, z0 = aq.x, aq.z
+    depth = [1e9] * width
+    tanks = {}
+    for n, tank in enumerate(AQUA_TANKS):
+        axis, at = tank["wall"][:2]
+        tanks.setdefault((axis, at), []).append(n)
+    swims = {}
+    water = set()                        # the cells of the tunnel's glass
+    tl, tz0, tr, tz1 = AQUA_TUNNEL
+    for sx in range(width):
+        rdx, rdz = v.ray(sx)
+        best, hit = 1e9, None
+        for wall in _aqua_walls:
+            axis, at, lo, hi = wall
+            if axis == "x":
+                if abs(rdx) < 1e-9:
+                    continue
+                t = (at - x0) / rdx
+                if 0.02 < t < best and lo <= z0 + rdz * t <= hi:
+                    best, hit = t, wall
+            else:
+                if abs(rdz) < 1e-9:
+                    continue
+                t = (at - z0) / rdz
+                if 0.02 < t < best and lo <= x0 + rdx * t <= hi:
+                    best, hit = t, wall
+        top_wall = 0
+        if hit is not None:
+            axis, at, lo, hi = hit
+            depth[sx] = dist = max(0.2, best)
+            u = z0 + rdz * best if axis == "x" else x0 + rdx * best
+            scale = v.fy / dist
+            top = v.horizon - (AQUA_TALL - v.eye) * scale
+            bot = v.horizon + v.eye * scale
+            top_wall = int(top)
+            tank = None
+            for n in tanks.get((axis, at), ()):
+                if AQUA_TANKS[n]["wall"][2] <= u <= AQUA_TANKS[n]["wall"][3]:
+                    tank = n
+            edge = abs(u - lo) * v.fx / dist < 1.0 or abs(u - hi) * v.fx / dist < 1.0
+            if tank is not None:
+                t_ = AQUA_TANKS[tank]
+                fx, fz = t_["wall"][4]
+                s = fx if axis == "x" else -fz
+                if tank not in swims:
+                    swims[tank] = aqua_swimmers(tank, now)
+                here = _aq_column_swim(swims[tank], u)
+                col = aqua_col(tank, u, now)
+                tunnel = t_["water"] == "open"
+                g0, g1 = (0.0, AQUA_TALL) if tunnel else AQUA_GLASS
+                lo_, hi_ = t_["wall"][2], t_["wall"][3]
+                rim = (not tunnel and (abs(u - lo_) * v.fx / dist < 1.0
+                                       or abs(u - hi_) * v.fx / dist < 1.0))
+            for y in range(max(0, int(top)), min(height - 1, int(bot)) + 1):
+                hh = v.eye + (v.horizon - y) / scale
+                if tank is not None and g0 <= hh and (hh <= g1 or tunnel) and not rim:
+                    ch[y][sx], co[y][sx] = _aq_glass(tank, u, hh, s, here, now,
+                                                     dist / v.fx, 1.0 / scale, col)
+                    if tunnel:
+                        water.add((sx, y))
+                elif tank is not None and abs(hh - g0) < 0.12 + 0.5 / scale and (
+                        not tunnel):
+                    ch[y][sx], co[y][sx] = "=", CONCRETE if dist > 12 else CURB
+                elif tank is not None and rim and not tunnel and g0 < hh < g1:
+                    ch[y][sx], co[y][sx] = "|", CONCRETE if dist > 12 else CURB
+                elif tank is not None and abs(hh - g1) < 0.12 + 0.5 / scale and (
+                        not tunnel):
+                    ch[y][sx], co[y][sx] = "_", CONCRETE if dist > 12 else CURB
+                elif edge:
+                    ch[y][sx], co[y][sx] = "|", CONCRETE
+            for y, g in ((int(top), "_"), (int(bot), "_")):
+                if 0 <= y < height and ch[y][sx] == " " and not co[y][sx]:
+                    ch[y][sx], co[y][sx] = g, CONCRETE
+        elif rdz < 0.0 and z0 > 0.0:
+            # The doors, and the street through them.
+            t = -z0 / rdz
+            scale = v.fy / max(0.2, t)
+            top_ = v.horizon - (3.2 - v.eye) * scale
+            foot_ = min(height, int(v.horizon + v.eye * scale))
+            for y in range(max(0, int(top_)), foot_):
+                m_ = _mix(int((x0 + rdx * t) * 9) + 90, int((y - top_) / scale * 5),
+                          7415)
+                if m_ % 7 == 0:
+                    ch[y][sx], co[y][sx] = ".", NEON[m_ // 7 % len(NEON)][1]
+        # Over the tunnel the glass goes on up over you: the sea, lit from above.
+        for y in range(0, min(height, top_wall)):
+            if y >= v.horizon:
+                break
+            t = (AQUA_TALL - v.eye) * v.fy / max(0.5, v.horizon - y)
+            wx, wz = x0 + rdx * t, z0 + rdz * t
+            if tl <= wx <= tr and tz0 <= wz <= tz1 and t < depth[sx] * 4:
+                g = " "
+                if _mix(int(wx * 3.0 + now * 1.5 + 900), int(wz * 2.0 + 900),
+                        7417) % 5 == 0:
+                    g = "~"
+                ch[y][sx], co[y][sx] = g, aq_ink("teal", True)
+                water.add((sx, y))
+    aqua_floor(ch, co, v, depth, now)
+    aqua_overhead(ch, co, v, water, now)
+    aqua_things(ch, co, v, depth, now)
+    if now - aq.t0 < 5.0:
+        say = "mind the glass. no tapping, please."
+        _text(ch, co, 2, max(1, width // 2 - len(say) // 2), say, RAIN)
+    n = aq.facing()
+    if n is not None and height > 16:
+        tank = AQUA_TANKS[n]
+        lines = _wrap_words(tank["line"], min(60, width - 6))
+        w = max(len(tank["name"]), max(len(l) for l in lines)) + 4
+        if w < width:
+            x, y = width // 2 - w // 2, height - 4 - len(lines)
+            for r in range(len(lines) + 3):
+                for k in range(w):
+                    rim = r in (0, len(lines) + 2) or k in (0, w - 1)
+                    edge = "-" if r in (0, len(lines) + 2) else "|"
+                    ch[y + r][x + k] = edge if rim else " "
+                    co[y + r][x + k] = RAIN_FAR if rim else 0
+            _text(ch, co, y + 1, width // 2 - len(tank["name"]) // 2, tank["name"],
+                  FLASH)
+            for r, l in enumerate(lines):
+                _text(ch, co, y + 2 + r, width // 2 - len(l) // 2, l, HUD)
+    return ch, co
+
+
+def aqua_floor(ch, co, v, depth, now):
+    """The floor, dark, and the blue the tanks throw on it near them."""
+    width, height = v.width, v.height
+    rdx0, rdz0 = v.ray(0)
+    rdx1, rdz1 = v.ray(width - 1)
+    lit = [t["wall"] for t in AQUA_TANKS if t["water"] in ("lit", "open", "jelly")]
+    tick, ripple = int(now * 2.0), aq_ink("teal")
+    for y in range(v.horizon + 1, height):
+        d = v.eye * v.fy / (y - v.horizon)
+        if d > 26.0:
+            continue
+        wx, wz = v.x + rdx0 * d, v.z + rdz0 * d
+        ax, az = (rdx1 - rdx0) * d / (width - 1), (rdz1 - rdz0) * d / (width - 1)
+        row = ch[y]
+        for sx in range(width):
+            if d < depth[sx] and row[sx] == " ":
+                m = _mix(int(wx * 2.0 + 900), int(wz * 2.0 + 900), 7419)
+                if (m + tick) % 5 == 0:
+                    near = 9.0
+                    for axis, at, lo, hi, _ in lit:
+                        if axis == "x" and lo <= wz <= hi:
+                            near = min(near, abs(wx - at))
+                        elif axis == "z" and lo <= wx <= hi:
+                            near = min(near, abs(wz - at))
+                    if near < 2.2:
+                        row[sx], co[y][sx] = "~", ripple
+                elif m % 23 == 0:
+                    row[sx], co[y][sx] = ".", CONCRETE
+            wx += ax
+            wz += az
+
+
+def aqua_overhead(ch, co, v, water, now):
+    """What passes over the tunnel, seen from under it: dark against the light,
+    down the length of the glass and round again."""
+    tl, tz0, tr, tz1 = AQUA_TUNNEL
+    length = tz1 - tz0 + 16.0
+    for kind, up, across, speed, when in AQUA_OVER:
+        z = tz0 - 8.0 + ((now + when * 3.0) * speed) % length
+        y = AQUA_TALL + up
+        pr = v.project(across, y, z)
+        if pr is None or pr[2] < 0.6:
+            continue
+        rows = AQUA_UNDER[kind]
+        size = {"manta": 1.7, "shark": 1.4, "turtle": 0.9, "tuna": 0.25}[kind]
+        tall = size * v.fy / pr[2] * 0.5     # seen from under, foreshortened
+        wide = size * len(rows[0]) / len(rows) * 0.5 * v.fx / pr[2]
+        ya, xa = int(pr[1] - tall / 2), int(pr[0] - wide / 2)
+        nr, nc = max(1, int(tall)), max(1, int(wide))
+        for r in range(nr):
+            line = rows[min(len(rows) - 1, r * len(rows) // nr)]
+            for k in range(nc):
+                sx, sy = xa + k, ya + r
+                if (sx, sy) not in water:
+                    continue
+                g = line[min(len(line) - 1, k * len(line) // nc)]
+                if g != " ":
+                    ch[sy][sx], co[sy][sx] = g, mus("navy") | curses.A_REVERSE
+
+
+def aqua_things(ch, co, v, depth, now):
+    """The desk by the door, a bench before the squid, and people looking:
+    dark against the tanks, a child at the glass."""
+    put = [(k, x, z, None) for k, x, z, _ in AQUA_STUFF]
+    for n in range(5):
+        m = _mix(n, 9, 7421)
+        each = 22.0 + m % 15
+        k = int((now + m % 300) // each)
+        t = AQUA_TANKS[_mix(k, n, 7423) % len(AQUA_TANKS)]
+        axis, at, lo, hi, (fx, fz) = t["wall"]
+        along = lo + 1.0 + (_mix(k, n, 7425) % 100) / 100.0 * (hi - lo - 2.0)
+        x, z = (at + fx * 1.3, along) if axis == "x" else (along, at + fz * 1.3)
+        put.append(("guest", x, z, n))
+    for kind, x, z, how in sorted(
+            put, key=lambda p: -((p[1] - v.x) ** 2 + (p[2] - v.z) ** 2)):
+        if (x - v.x) ** 2 + (z - v.z) ** 2 < 1.0:
+            continue
+        if kind == "desk":
+            _museum_sprite(ch, co, v, depth, AQUA_DESK, x, z, 2.1, 4.6,
+                           lambda c: RAIN if c in "(o)/#\\" else CONCRETE)
+            _museum_words(ch, co, v, depth, x, 0.62, z, "TICKETS", RAIN)
+        elif kind == "bench":
+            _museum_sprite(ch, co, v, depth, AQUA_BENCH, x, z, 0.55, 2.4, CONCRETE)
+        else:
+            small = how % 3 == 0
+            art = MUSEUM_GUEST[how % 2]
+            _museum_sprite(ch, co, v, depth, art, x, z, 1.1 if small else 1.75,
+                           0.6 if small else 0.95, HAZE)
+    # Which way is which, up over the ways through.
+    for (x0, z0, x1, z1), name in zip(AQUA_DOORS, ("THE OPEN SEA", "THE JELLIES",
+                                                   "THE DEEP")):
+        if v.z < z0:
+            _museum_words(ch, co, v, depth, (x0 + x1) * 0.5, AQUA_TALL - 0.35,
+                          (z0 + z1) * 0.5 - 1.0, name, RAIN)
+
+
+def render_tank(aq, width, height, now):
+    """Your nose to the glass: the tank as big as the window has room for,
+    and what it says by it."""
+    ch = [[" "] * width for _ in range(height)]
+    co = [[0] * width for _ in range(height)]
+    n = aq.close
+    tank = AQUA_TANKS[n]
+    axis, at, lo, hi, _ = tank["wall"]
+    g0, g1 = (0.0, AQUA_TALL) if tank["water"] == "open" else AQUA_GLASS
+    room_h = max(4, height - 6)
+    # A cell is twice as tall as it is wide: keep the water's shape.
+    cols = min(width - 4, int(room_h * (hi - lo) / (g1 - g0) * 2.0))
+    rows = min(room_h, max(3, int(cols / ((hi - lo) / (g1 - g0) * 2.0))))
+    x0, y0 = (width - cols) // 2, max(1, (height - 4 - rows) // 2)
+    swim = aqua_swimmers(n, now)
+    for k in range(cols):
+        u = lo + (k + 0.5) / cols * (hi - lo)
+        here = _aq_column_swim(swim, u)
+        col = aqua_col(n, u, now)
+        for r in range(rows):
+            h = g1 - (r + 0.5) / rows * (g1 - g0)
+            ch[y0 + r][x0 + k], co[y0 + r][x0 + k] = _aq_glass(
+                n, u, h, 1, here, now, (hi - lo) / cols, (g1 - g0) / rows, col)
+    for k in range(-1, cols + 1):
+        for y in (y0 - 1, y0 + rows):
+            if 0 <= y < height and 0 <= x0 + k < width:
+                ch[y][x0 + k], co[y][x0 + k] = "#", CURB
+    for y in range(y0, y0 + rows):
+        for x in (x0 - 1, x0 + cols):
+            if 0 <= x < width:
+                ch[y][x], co[y][x] = "#", CURB
+    _text(ch, co, min(height - 2, y0 + rows + 1), width // 2 - len(tank["name"]) // 2,
+          tank["name"], FLASH)
+    line = tank["line"][:width - 2]
+    _text(ch, co, min(height - 1, y0 + rows + 2), width // 2 - len(line) // 2, line,
+          HUD)
+    return ch, co
+
+
+def draw_aquarium_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi, edge, cont, now):
+    """One column of the aquarium: dark, and along the front one great window
+    lit blue, its top a line of waves, something big going slowly by in it."""
+    scale = v.fy / dist
+    aq = b["aquarium"]
+    rev = curses.A_REVERSE
+    roof = int(round(v.horizon - (b["height"] - v.eye) * scale))
+    foot = int(round(v.horizon + v.eye * scale))
+    if edge:
+        for y in range(r_lo, r_hi + 1):
+            ch[y][sx], co[y][sx] = "|", FLASH if v.flash > 0.35 else RAIN_FAR
+        return roof, None, foot, None, ()
+    prev_roof, _, prev_foot = cont[:3]
+    facade_line(ch, co, sx, roof, prev_roof, r_lo, r_hi, "=",
+                roof_colour(b, dist, v.flash, v.cover))
+    front = face == aq["door"]
+    door = front and abs(u - aq["u"]) < 0.8
+    # The window: up to a wave line that rolls along it, highest in the middle.
+    arch = 3.4 + 1.1 * math.cos((u / CELL - 0.5) * math.pi)
+    for y in range(max(r_lo, roof + 1), min(r_hi, foot - 1) + 1):
+        h = v.eye + (v.horizon - y) / scale
+        if door and h < 2.6:
+            rim = abs(u - aq["u"]) > 0.7 or h > 2.45
+            ch[y][sx], co[y][sx] = ("|" if rim else ":"), BULB if rim else BULB_DIM
+        elif 0.25 < u < CELL - 0.25 and 0.5 < h < arch:
+            if arch - h < 0.18:
+                ch[y][sx] = "~" if int(u * 4.0 + now * 2.0) % 2 else "-"
+                co[y][sx] = mus("cyan")
+                continue
+            f = (h - 0.5) / (arch - 0.5)
+            shade = "sea" if f > 0.7 else "teal" if f > 0.3 else "navy"
+            g, attr = " ", mus(shade) | rev
+            # Something big, going slowly by, the length of the front and back.
+            p = ((now / 26.0 + aq["seed"] % 7 / 7.0) % 2.0)
+            mu_ = (p if p < 1.0 else 2.0 - p) * (CELL + 2.0) - 1.0
+            rows = AQUA_ART["manta"][0][0 if p < 1.0 else 1]
+            du = (u - mu_) / 2.6
+            dh = (2.4 - h) / 0.7
+            if 0.0 <= du < 1.0 and 0.0 <= dh < 1.0:
+                c = rows[int(dh * len(rows))][int(du * len(rows[0]))]
+                if c != " ":
+                    g, attr = c, mus("navy") | rev
+            elif _mix(int(u * 3.0) + face * 7, int(h * 4.0 - now * 2.0),
+                      7427) % 17 == 0:
+                g = "o"
+            ch[y][sx], co[y][sx] = g, attr
+        elif _mix(int(u * 3.0) + face * 11, y, 7429) % 13 == 0:
+            ch[y][sx], co[y][sx] = ".", RAIN_FAR
+    facade_line(ch, co, sx, foot, prev_foot, r_lo, r_hi, "_", CURB)
+    return roof, None, foot, None, ()
+
+
+AQUA_SIGN_FISH = ("><(((('>", "<')))><")
+
+
+def draw_aquarium_front(ch, co, v, walls, aq, world, now):
+    """AQUARIUM over the doors in cold blue, big when you are near enough, the
+    name under it, a neon fish swimming to and fro along the top of the board
+    and bubbles going up off it. Screen space, for the casino marquee's reason."""
+    pr = v.project(world[0], world[1], world[2])
+    if pr is None or pr[2] > 90.0:
+        return
+    sx, sy, dist = int(round(pr[0])), int(round(pr[1])), pr[2]
+    word = "AQUARIUM"
+    big = dist < ARCADE_BIG and big_width(word) + 12 <= v.width
+    w = max((big_width(word) if big else len(word)) + 6, len(aq["name"]) + 4)
+    rows = 7 if big else 3
+    x0, y0 = sx - w // 2, sy - rows
+    for r in range(rows + 1):
+        for x in range(x0, x0 + w):
+            rim = r in (0, rows) or x in (x0, x0 + w - 1)
+            if rim:
+                on = chase((x - x0 + r) * 0.3, now)
+                put_cell(ch, co, v, walls, x, y0 + r, dist, "~" if on else "-",
+                         mus("cyan") if on else mus("teal"))
+            else:
+                put_cell(ch, co, v, walls, x, y0 + r, dist, " ", GOLD_DIM)
+    if big:
+        for dx, dy, kk in big_cells(word):
+            put_cell(ch, co, v, walls, sx - big_width(word) // 2 + dx, y0 + 1 + dy,
+                     dist, "#",
+                     mus("cyan") if (kk + int(now * 2.0)) % len(word) else FLASH)
+    else:
+        for kk, c in enumerate(word):
+            put_cell(ch, co, v, walls, sx - len(word) // 2 + kk, y0 + 1, dist, c,
+                     mus("cyan"))
+    for kk, c in enumerate(aq["name"]):
+        put_cell(ch, co, v, walls, sx - len(aq["name"]) // 2 + kk, y0 + rows - 1, dist,
+                 c, GOLD)
+    # The fish, to and fro along the top of the board, and its bubbles.
+    p = (now / 6.0 + aq["seed"] % 5 / 5.0) % 2.0
+    fish = AQUA_SIGN_FISH[0 if p < 1.0 else 1]
+    fx = x0 + int((p if p < 1.0 else 2.0 - p) * max(0, w - len(fish)))
+    for kk, c in enumerate(fish):
+        put_cell(ch, co, v, walls, fx + kk, y0 - 1, dist, c, mus("orange"))
+    for k in range(3):
+        rise = (now * 1.2 + k * 0.7) % 2.1
+        bx = fx + (len(fish) if p < 1.0 else -1)
+        put_cell(ch, co, v, walls, bx + k % 2, y0 - 2 - int(rise * 2.0), dist,
+                 "o" if k % 2 else ".", mus("sky"))
+
+
+def _aqua_spot(x, z):
+    """Across the street from the nearest aquarium, as far back as there is to
+    see its front from. The next press, or cab, the next."""
+    ci = int(x / CELL + BIG) - BIG
+    cj = int(z / CELL + BIG) - BIG
+    for i, j in _rings(ci, cj, cheat_rings(ci)):
+        if _mix(i, j, 8101) % AQUA_ODDS or is_open(i, j):
+            continue
+        aq = lot(i, j)["aquarium"]
+        if aq is None:
+            continue
+        nx, nz = FACES[aq["door"]]
+        for back in (11.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0):
+            p = face_point(i, j, aq["door"], aq["u"], back, 0.0)
+            if (p[0] - x) ** 2 + (p[2] - z) ** 2 < CHEAT_SKIP ** 2:
+                break
+            if can_stand(p[0], p[2]) and probe(
+                    p[0], p[2], math.atan2(-nx, -nz), back) >= back - 1.5:
+                return p[0], p[2], math.atan2(-nx, -nz)
+    return None
+
+
 # --- away from the keyboard: the show ----------------------------------------
 # Asked for on 2026-11-23: "an AFK option and when on idle it does things" -
 # the city showing itself off while nobody is at the keys. Only the idle timer
@@ -46674,6 +47615,7 @@ def main(stdscr):
     reading = False             # in the library's reading room
     poke = None                 # in a Pokemon Center: {"door", "heal"}
     museum = None               # walking round the museum: a Museum
+    aquarium = None             # and round the aquarium: an Aquarium
 
     def elsewhere():
         """Somewhere of its own, off the street: down a manhole, in a cab,
@@ -46687,7 +47629,7 @@ def main(stdscr):
                 or vendor is not None or ride is not None or cruise is not None
                 or boat is not None or fishing is not None or shop is not None
                 or trip is not None or sub is not None or rocket is not None
-                or train is not None or museum is not None)
+                or train is not None or museum is not None or aquarium is not None)
     ledger = {"jumps": 0}       # what the city has seen you do, for the priest
     jackpot_pull = None         # the pull that last paid 777, so it is had once
     table = Blackjack(wallet)   # and the table on the other side
@@ -46970,7 +47912,7 @@ def main(stdscr):
                                               fuel=gate_fuel(int(now * 1000.0))),
                                     "last": now}
                             reading = False
-                            poke = museum = None
+                            poke = museum = aquarium = None
                             ledger["jumps"] += 1
                             street = True
                             note = "-> " + name
@@ -47259,6 +48201,11 @@ def main(stdscr):
                                 ord("D"): "right", ord("p"): "buy", ord("P"): "buy",
                                 10: "buy", 13: "buy", curses.KEY_ENTER: "buy",
                                 ord(" "): "buy"}.get(key, ""), wallet, now)
+            elif aquarium is not None and key not in (ord("q"), CHEAT_KEY):
+                if aquarium.key(key, now) == "out":
+                    cam_x, cam_z, yaw = aqua_exit(aquarium.venue)
+                    aquarium = None
+                    note, note_at = "out of the doors and back in the street", now
             elif museum is not None and key not in (ord("q"), CHEAT_KEY):
                 if key in (ord("z"), ord("Z")):
                     _big_screens[0] = not _big_screens[0]     # big screens, off and on
@@ -48132,6 +49079,10 @@ def main(stdscr):
             trip["snags"] = fishing.snags
             if fishing.snags:
                 trip.update(quip=CAP_SNAG[fishing.snags % len(CAP_SNAG)], quip_at=now)
+        if aquarium is not None and aquarium.step(now) == "out":
+            cam_x, cam_z, yaw = aqua_exit(aquarium.venue)
+            aquarium = None
+            note, note_at = "out of the doors and back in the street", now
         if museum is not None and museum.step(now) == "out":
             cam_x, cam_z, yaw = museum_exit(museum.venue)
             museum = None
@@ -48196,6 +49147,15 @@ def main(stdscr):
         if venue is not None and venue[0] == "center":
             poke = {"door": venue[1]["door"], "heal": None, "nx": math.sin(yaw),
                     "nz": math.cos(yaw)}
+            fwd = side = spin = 0.0
+            autopilot = False
+            venue = None
+        if venue is not None and venue[0] == "aquarium":
+            if wallet.take(AQUA_FEE):
+                aquarium = Aquarium(venue[1], now)
+            else:
+                cam_x, cam_z = step_out(cam_x, cam_z, yaw)
+                note, note_at = "a ticket is $%d" % AQUA_FEE, now
             fwd = side = spin = 0.0
             autopilot = False
             venue = None
@@ -48665,6 +49625,9 @@ def main(stdscr):
         elif street and vendor is not None:
             ch, co = render_vending(vendor, width, height, now)
             hud = VEND_HUD
+        elif street and aquarium is not None:
+            ch, co = render_aquarium(aquarium, width, height, now)
+            hud = AQUA_HUD % aquarium.hint()
         elif street and museum is not None:
             ch, co = render_museum(museum, width, height, now)
             hud = MUSEUM_HUD % museum.hint()

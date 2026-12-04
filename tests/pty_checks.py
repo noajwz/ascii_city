@@ -159,6 +159,22 @@ def cases(run, report):
         print("    not in, or not out")
         gm_ok = False
     ok &= gm_ok
+    # The aquarium: across the street, in at the doors with a ticket, down
+    # into the tunnel, x back out to the street - small and big.
+    for aq_size in ((110, 34), (300, 90)):
+        aq_st, aq_out = run([(F1, .5), (b"\x01Q", 2.0)] + [(b"w", .3)] * 9
+                            + [(b"", 1.0)] + [(b"w", .25)] * 14
+                            + [(b"d", .3), (b"", 1.5), (b"x", 2.0), (b"a", .5)],
+                            cols=aq_size[0], rows=aq_size[1])
+        aq_plain = ANSI.sub(b"", aq_out).decode("utf-8", "replace")
+        aq_ok = report("the aquarium, %dx%d" % aq_size, aq_st, aq_out)
+        if aq_ok and aq_out and not ("the aquarium" in aq_plain
+                                     and "988" in aq_plain      # $1000 less $12
+                                     and aq_plain.rfind("ws walk")
+                                     > aq_plain.find("the aquarium")):
+            print("    not in with a ticket, or not out")
+            aq_ok = False
+        ok &= aq_ok
     # Still scenes: ) on the panel, any key and the street is back.
     sl_st, sl_out = run([(b"w", .5), (F1, .5), (b")", 4.0), (b"w", 2.0)],
                         cols=160, rows=45)

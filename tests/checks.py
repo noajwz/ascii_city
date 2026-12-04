@@ -7649,6 +7649,135 @@ for back_ in (6.0, 10.0, 14.0):
         ph_seen += 1
 check("the hall's name is up over its door", ph_seen >= 2, str(ph_seen))
 
+# --- the aquarium ----------------------------------------------------------------------
+aq_sp = ac.find_place(x0, z0, "aquarium")
+aq_x, aq_z, aq_yaw = aq_sp
+aq_v = None
+for n_ in range(60):
+    aq_v = ac.venue_at(aq_x, aq_z)
+    if aq_v is not None:
+        break
+    aq_x += math.sin(aq_yaw) * 0.3
+    aq_z += math.cos(aq_yaw) * 0.3
+check("the taxi's aquarium is across the street from it, and its doors take you in",
+      aq_v is not None and aq_v[0] == "aquarium" and aq_v[1]["name"] in ac.AQUA_NAMES
+      and ("the aquarium", "aquarium") in ac.TAXI_DESTS)
+aq = aq_v[1]
+aq_all = [ac.lot(i_, j_) for i_ in range(-500, 500) for j_ in range(-500, 500)
+          if ac._mix(i_, j_, 8101) % ac.AQUA_ODDS == 0 and not ac.is_open(i_, j_)]
+aq_all = [b_ for b_ in aq_all if b_["aquarium"] is not None]
+check("a few about, by different names, never where the museum is",
+      len(aq_all) > 15 and len({b_["aquarium"]["name"] for b_ in aq_all}) >= 4
+      and all(b_["museum"] is None for b_ in aq_all), str(len(aq_all)))
+aq_ox, aq_oz, _ = ac.aqua_exit(aq)
+check("and out of its doors is the pavement, clear of them",
+      ac.can_stand(aq_ox, aq_oz) and ac.venue_at(aq_ox, aq_oz) is None)
+# Walked round from the door: every room and every tank can be got to, and
+# nothing outside the rooms can be stood on.
+aq_seen, aq_todo = {(0, 3)}, [(0, 3)]
+while aq_todo:
+    a_, b_ = aq_todo.pop()
+    for da_, db_ in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        q_ = (a_ + da_, b_ + db_)
+        if q_ not in aq_seen and ac.aqua_open(q_[0] * 0.5, q_[1] * 0.5):
+            aq_seen.add(q_)
+            aq_todo.append(q_)
+aq_reach = []
+for x0_, z0_, x1_, z1_ in ac.AQUA_ROOMS:
+    aq_reach.append((int(x0_ * 2 + 3), int(z0_ + z1_)) in aq_seen)   # by the wall
+aq_g = ac.Aquarium(aq, 0.0)
+for n_ in range(len(ac.AQUA_TANKS)):
+    aq_g.stand_at(n_)
+    aq_reach.append((int(round(aq_g.x * 2)), int(round(aq_g.z * 2))) in aq_seen
+                    or ac.aqua_open(aq_g.x, aq_g.z))
+    aq_reach.append(aq_g.facing() == n_)
+check("every room and every tank can be walked to, and stood at looking in",
+      all(aq_reach), str(aq_reach))
+aq_out = [(x_ * 0.5, z_ * 0.5) for x_ in range(-30, 31) for z_ in range(-4, 140)
+          if ac.aqua_open(x_ * 0.5, z_ * 0.5)
+          and not any(r_[0] <= x_ * 0.5 <= r_[2] and r_[1] <= z_ * 0.5 <= r_[3]
+                      for r_ in ac.AQUA_ROOMS + ac.AQUA_DOORS)
+          and not (abs(x_ * 0.5) < 1.0 and z_ * 0.5 > -0.3)]
+check("and nowhere outside its rooms", not aq_out, str(aq_out[:4]))
+aq_g = ac.Aquarium(aq, 0.0)
+for t_ in range(60):
+    aq_g.key(ac.curses.KEY_DOWN, t_ * 0.05)
+    if aq_g.step(t_ * 0.05 + 0.04) == "out":
+        break
+check("walking back out of the door is out", t_ < 59)
+# What swims stays in its tank, and comes and goes as it should.
+aq_bad = []
+aq_squid = 0
+for t_ in range(0, 900, 3):
+    for n_, tank_ in enumerate(ac.AQUA_TANKS):
+        lo_, hi_ = tank_["wall"][2:4]
+        g0_, g1_ = (0.0, ac.AQUA_TALL) if tank_["water"] == "open" else ac.AQUA_GLASS
+        for kind_, u_, h_, size_, face_, seed_ in ac.aqua_swimmers(n_, float(t_)):
+            rows_ = ac.AQUA_ART[kind_][0][0]
+            wide_ = size_ * len(rows_[0]) / len(rows_) * 0.5
+            if kind_ == "squid":
+                aq_squid += 1
+                continue
+            if u_ < lo_ - 0.01 or u_ + wide_ > hi_ + 0.3 or not (
+                    g0_ - size_ < h_ < g1_ + size_ * 0.6):
+                aq_bad.append((tank_["name"], kind_, round(u_, 1), round(h_, 1)))
+check("everything that swims stays inside its glass", not aq_bad, str(aq_bad[:3]))
+check("and the giant squid comes out of the dark less than half the time",
+      0.25 < aq_squid / 300.0 < 0.5, str(aq_squid))
+aq_moved = ac.aqua_swimmers(0, 10.0) != ac.aqua_swimmers(0, 10.5)
+check("and it moves", aq_moved)
+# Every way you can look, at every size: only ASCII, and no error.
+aq_g = ac.Aquarium(aq, 0.0)
+aq_ok = True
+for w_, h_ in ((80, 24), (60, 20), (24, 10), (23, 9), (20, 8), (110, 34), (160, 45),
+               (300, 90), (451, 133), (333, 101)):
+    for x_, z_, yaw_ in ((0.0, 1.4, 0.0), (0.0, 20.0, 0.0), (-1.5, 30.0, -1.2),
+                         (0.0, 40.0, 1.6), (3.0, 55.0, 0.3), (0.0, 62.0, 3.1),
+                         (0.0, 10.0, 3.14)):
+        aq_g.x, aq_g.z, aq_g.yaw, aq_g.close = x_, z_, yaw_, None
+        g_ = ac.render_aquarium(aq_g, w_, h_, 37.0 + x_)[0]
+        aq_ok &= all(ord(c_) < 128 for r_ in g_ for c_ in r_)
+    for n_ in range(len(ac.AQUA_TANKS)):
+        aq_g.close = n_
+        g_ = ac.render_aquarium(aq_g, w_, h_, 37.0)[0]
+        aq_ok &= all(ord(c_) < 128 for r_ in g_ for c_ in r_)
+check("it draws from everywhere, every tank close up, at every size, in ASCII", aq_ok)
+ac.MUS["teal"], ac.MUS["navy"] = 9101, 9102
+ac._aq_inks.clear()
+aq_g.close, aq_g.x, aq_g.z, aq_g.yaw = None, 0.0, 22.0, 0.0
+aq_up, aq_over = 0, 0
+for t_ in range(0, 120, 4):
+    co_ = ac.render_aquarium(aq_g, 160, 45, float(t_))[1]
+    top_ = [c_ for r_ in co_[:12] for c_ in r_]
+    aq_up += sum(1 for c_ in top_ if c_ & ~ac.curses.A_REVERSE == 9101) > len(top_) * 0.6
+    aq_over += any(c_ & ~ac.curses.A_REVERSE == 9102 for c_ in top_)
+del ac.MUS["teal"], ac.MUS["navy"]
+ac._aq_inks.clear()
+check("in the tunnel the sea goes on over you, and things pass over",
+      aq_up == 30 and aq_over >= 5, "%d %d" % (aq_up, aq_over))
+aq_g = ac.Aquarium(aq, 0.0)
+aq_g.stand_at(1)
+aq_txt = "\n".join("".join(r_) for r_ in ac.render_aquarium(aq_g, 160, 45, 5.0)[0])
+check("stood at a tank, what it is", ac.AQUA_TANKS[1]["name"] in aq_txt
+      and "nose to the glass" in aq_g.hint())
+aq_g.key(10, 6.0)
+aq_n = aq_g.close
+aq_g.key(ord("d"), 6.1)
+aq_txt = "\n".join("".join(r_) for r_ in ac.render_aquarium(aq_g, 160, 45, 6.2)[0])
+check("enter: your nose to the glass, and d the next tank", aq_n == 1
+      and aq_g.close == 2 and ac.AQUA_TANKS[2]["line"][:40] in aq_txt)
+check("x steps back from it, and x again leaves", aq_g.key(ord("x"), 7.0) is None
+      and aq_g.close is None and aq_g.key(ord("x"), 7.1) == "out")
+aq_seen_ = 0
+for back_ in (0.0, 2.0, 4.0):
+    aq_ch, _, _ = ac.render_street(ac.View(aq_sp[0] + math.sin(aq_sp[2]) * back_,
+                                           aq_sp[1] + math.cos(aq_sp[2]) * back_,
+                                           aq_sp[2], 160, 45), 300.0)
+    aq_txt = "\n".join("".join(r_) for r_ in aq_ch)
+    aq_seen_ += aq["name"] in aq_txt
+check("its name is up over its doors, from across the street", aq_seen_ >= 2,
+      str(aq_seen_))
+
 # --- the tunnels, and who is down there ------------------------------------------
 sw_start = next((i_, j_) for i_ in range(-20, 20) for j_ in range(-20, 20)
                 if ac.sewer_cell(i_, j_) and ac.manhole_at(i_, j_))
