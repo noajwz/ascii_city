@@ -2454,7 +2454,7 @@ for n, d in enumerate(ac.DISTRICTS):
             if (b["club"] is None and b["casino"] is None and b["tower"] is None
                     and b["diner"] is None and ac.seafront_cap(i, j) is None
                     and ac.approach_cap(i, j) is None
-                    and b["landmark"] is None):
+                    and b["landmark"] is None and b["stadium"] is None):
                 hs.append(b["height"])
             trees += b["tree"]
             for f in range(4):
@@ -10265,6 +10265,254 @@ sk_b = ac._night_skip
 check("the panel's p: the next night it is out; and the top bar says so near one",
       near_b and ac.skip_to_blimp(500.0) and ac.night(500.0)["blimp"])
 ac._night_skip = sk_b
+
+# --- the stadium ----------------------------------------------------------------
+# A block (or two run together) in every STADIUM_TILE square that has room;
+# game nights one in GAME_ODDS; a match really played, priced and bet on;
+# five penalties at half-time.
+sd_skip, sd_shift, sd_clock = ac._night_skip, ac._match_shift[0], ac._clock[0]
+sd_all = [s_ for ti_ in range(-6, 6) for tj_ in range(-6, 6)
+          for s_ in [ac.stadium_of(ti_, tj_)] if s_ is not None]
+check("a stadium in most of the city's squares", len(sd_all) > 80, str(len(sd_all)))
+sd_bad = []
+for s_ in sd_all:
+    li_, lj_ = s_["i1"] - s_["i0"] + 1, s_["j1"] - s_["j0"] + 1
+    long_, wide_ = max(li_, lj_), min(li_, lj_)
+    if not (ac.STADIUM_LONG[0] <= long_ <= ac.STADIUM_LONG[1]
+            and ac.STADIUM_WIDE[0] <= wide_ <= ac.STADIUM_WIDE[1]):
+        sd_bad.append(("size", li_, lj_))
+    gi_, gj_ = s_["gate"]
+    if not ac.road_at(gi_, gj_ + 1) or ac.stadium_part(s_, gi_, gj_) != "stand":
+        sd_bad.append(("gate", s_["gate"]))
+    for i_ in range(s_["i0"], s_["i1"] + 1):
+        for j_ in (s_["j0"], s_["j1"], (s_["j0"] + s_["j1"]) // 2):
+            b_ = ac.lot(i_, j_)
+            if (ac.is_open(i_, j_) or ac.landmark_at(i_, j_) is not None
+                    or b_["stadium"] is not s_ or b_["height"] != {
+                        "stand": ac.STADIUM_H, "corner": ac.STADIUM_CORNER_H,
+                        "pitch": ac.STADIUM_PITCH_H}[ac.stadium_part(s_, i_, j_)]):
+                sd_bad.append(("cell", i_, j_))
+check("each the size of a pitch, solid, its gate on a street, clear of the landmark",
+      not sd_bad, str(sd_bad[:4]))
+sd_n = [ac.night(k_ * ac.NIGHT_LENGTH) for k_ in range(900)]
+sd_games = sum(1 for n_ in sd_n if n_["game"])
+check("a game night one in GAME_ODDS or so, never strange or blacked out",
+      0.6 / ac.GAME_ODDS < sd_games / 900 < 1.2 / ac.GAME_ODDS
+      and not any(n_["game"] and (n_["alien"] or n_["blackout"]) for n_ in sd_n),
+      "%d of 900" % sd_games)
+ac._clock[0] = 1000.0
+check("the panel's < goes on to a game night", ac.skip_to_game(1000.0)
+      and ac.night(1000.0)["game"]
+      and '("<", "a game night")' in open(ac.__file__).read())
+sd_sp = ac.find_place(x0, z0, "stadium")
+sd = next(ac.near_stadiums(sd_sp[0], sd_sp[1], 200.0))
+sd_gx, sd_gz = ac.stadium_gate(sd)
+check("the taxi goes to the stadium: across the street from its gate, facing it",
+      ("the stadium", "stadium") in ac.TAXI_DESTS and ac.can_stand(sd_sp[0], sd_sp[1])
+      and math.hypot(sd_sp[0] - sd_gx, sd_sp[1] - sd_gz) < 13.0
+      and abs(sd_sp[2] - math.pi) < 0.01)
+sd_in = ac.venue_at(sd_gx, sd_gz)
+sd_off = 1000.0
+while ac.night(sd_off)["game"]:
+    sd_off += ac.NIGHT_LENGTH
+ac._clock[0] = sd_off
+sd_shut = ac.venue_at(sd_gx, sd_gz)
+ac._clock[0] = 1000.0
+check("the turnstiles take you in on a game night, and are shut the rest",
+      sd_in is not None and sd_in[0] == "stadium" and sd_in[1] is sd
+      and sd_shut is None)
+check("the HUD: a roar from streets off, what is on at the gate, dark when not",
+      "roar from the" in ac.stadium_hint(sd_gx + 150.0, sd_gz + 30.0, 1000.0)
+      and "at the turnstiles" in ac.stadium_hint(sd_gx, sd_gz + 5.0, 1000.0)
+      and "dark tonight" in ac.stadium_hint(sd_gx, sd_gz + 5.0, sd_off))
+
+
+def sd_frame(x_, z_, yaw_, now_, eye_=None, w_=160, h_=45):
+    v_ = ac.View(x_, z_, yaw_, w_, h_)
+    if eye_ is not None:
+        v_.eye = eye_
+    return "\n".join("".join(r_) for r_ in ac.render_street(v_, now_)[0])
+
+
+sd_near = sd_frame(sd_sp[0], sd_sp[1] + 4.0, sd_sp[2], 1000.0)
+sd_cx = (sd["i0"] + sd["i1"] + 1) * 0.5 * ac.CELL
+sd_cz = (sd["j0"] + sd["j1"] + 1) * 0.5 * ac.CELL
+sd_far = [sd_frame(sd_cx + 150.0 * math.cos(a_), sd_cz + 150.0 * math.sin(a_),
+                   math.atan2(-math.cos(a_), -math.sin(a_)), t_)
+          for a_ in (0.5, 2.0, 3.5, 5.0) for t_ in (1000.0, sd_off)]
+check("over the gate, its name and who is playing; the floodlights from off",
+      sd["name"] in sd_near and "  v  " in sd_near
+      and any("@" in f_ for f_ in sd_far[0::2])
+      and not any("@@@" in f_ for f_ in sd_far[1::2]))
+sd_pitch = [0]
+sd_pg = ac.pitch_glyph
+
+
+def sd_count(*a_):
+    sd_pitch[0] += 1
+    return sd_pg(*a_)
+
+
+ac.pitch_glyph = sd_count
+sd_frame(sd_cx + 40.0, sd_cz + 55.0, math.atan2(-40.0, -55.0), 1000.0, 45.0)
+sd_lit = sd_pitch[0]
+sd_pitch[0] = 0
+sd_frame(sd_cx + 40.0, sd_cz + 55.0, math.atan2(-40.0, -55.0), sd_off, 45.0)
+ac.pitch_glyph = sd_pg
+check("from up high, the pitch under the floodlights - and dark with none",
+      sd_lit > 50 and sd_pitch[0] == 0, "%d %d" % (sd_lit, sd_pitch[0]))
+# The match.
+sd_m1, sd_m2 = ac.Match(sd, 7), ac.Match(sd, 7)
+sd_m1.update(sd_m1.kick + 150.0)
+for t_ in list(range(0, 1500, 37)) + [1500]:
+    sd_m2.update(sd_m2.kick + t_ * 0.1)
+check("a match is the same match however it is caught up to",
+      sd_m1.score == sd_m2.score and sd_m1.goals == sd_m2.goals
+      and abs(sd_m1.players[5][0] - sd_m2.players[5][0]) < 1e-9)
+import time as time_
+sd_goals, sd_off_pitch, sd_slow = [], 0, 0.0
+for idx_ in range(40):
+    m_ = ac.Match(sd, idx_)
+    t0_ = time_.perf_counter()
+    for k_ in range(0, 230, 10):
+        m_.update(m_.kick + k_)
+        sd_off_pitch += sum(1 for p_ in m_.players
+                            if not (-3 < p_[0] < ac.PITCH_L + 3
+                                    and -3 < p_[1] < ac.PITCH_W + 3))
+        sd_off_pitch += not (-3 < m_.ball[0] < ac.PITCH_L + 3
+                             and -3 < m_.ball[1] < ac.PITCH_W + 3)
+    sd_slow = max(sd_slow, time_.perf_counter() - t0_)
+    sd_goals.append((m_.score[0], m_.score[1], m_.done()))
+sd_mean = sum(a_ + b_ for a_, b_, _ in sd_goals) / len(sd_goals)
+check("a match: goals like a match, both sides score, played to full time",
+      1.5 < sd_mean < 4.5 and sum(a_ for a_, _, _ in sd_goals) > 10
+      and sum(b_ for _, b_, _ in sd_goals) > 10 and all(d_ for _, _, d_ in sd_goals),
+      "%.2f a match" % sd_mean)
+check("everyone and the ball stay on the pitch; a whole match in a moment",
+      sd_off_pitch == 0 and sd_slow < 0.25, "%d off, %.3fs" % (sd_off_pitch, sd_slow))
+# The prices.
+sd_ret = {k_: 0.0 for k_, _ in ac.BET_KINDS}
+for idx_ in range(100, 220):
+    m_ = ac.Match(sd, idx_)
+    o_ = ac.match_odds(m_)
+    m_.update(m_.kick + ac.MATCH_FT + 1.0)
+    d_ = m_.score[0] - m_.score[1]
+    won_ = {"home" if d_ > 0 else "draw" if d_ == 0 else "away",
+            ("next_home", "next_away")[m_.goals[0][1]] if m_.goals else "next_none"}
+    for k_ in sd_ret:
+        if o_[k_] is not None:
+            sd_ret[k_] += (o_[k_] if k_ in won_ else 0.0) - 1.0
+sd_ret = {k_: round(v_ / 120, 2) for k_, v_ in sd_ret.items()}
+check("the window keeps a little of every bet, and none is a giveaway",
+      all(-0.6 < v_ < 0.05 for v_ in sd_ret.values())
+      and sum(sd_ret.values()) / len(sd_ret) < -0.03, str(sd_ret))
+sd_m = ac.Match(sd, 31)
+sd_before = ac.match_odds(sd_m)["home"]
+sd_m.score = [2, 0]
+sd_m.t = 60.0
+check("the prices move with the score and the clock",
+      ac.match_odds(sd_m)["home"] < sd_before
+      and (ac.match_odds(sd_m)["away"] or 99.0) > 5.0)
+# Bets, paid and lost.
+sd_st = ac.Stands()
+sd_m = sd_st.match(sd, 40)
+sd_st.place(sd_m, "home", 10, 0.0)
+sd_st.place(sd_m, "away", 10, 0.0)
+sd_st.place(sd_m, "draw", 10, 0.0)
+sd_st.place(sd_m, "next_none", 10, 0.0)
+sd_odds = {b_["kind"]: b_["odds"] for b_ in sd_st.bets}
+sd_paid = 0
+for t_ in range(0, 240, 5):
+    sd_paid += sd_st.update(sd_m.kick + t_, float(t_))
+d_ = sd_m.score[0] - sd_m.score[1]
+sd_want = int(round(10 * sd_odds["home" if d_ > 0 else "draw" if d_ == 0 else "away"]))
+sd_want += int(round(10 * sd_odds["next_none"])) if not sd_m.goals else 0
+check("every bet decided by full time, the winners paid at their price",
+      not sd_st.bets and sd_paid == sd_want, "%d %d" % (sd_paid, sd_want))
+sd_m = sd_st.match(sd, 41)
+sd_m.update(sd_m.kick + ac.MATCH_FT - 2.0)
+check("the window shuts near the end", not sd_st.place(sd_m, "home", 10, 0.0)
+      and not sd_st.open_for_bets(sd_m))
+sd_m = ac.Match(sd, 42)
+check("penalties at half-time and between games, not while they play",
+      ac.pens_open(sd_m, sd_m.kick + 100.0) and ac.pens_open(sd_m, sd_m.kick + 240.0)
+      and not ac.pens_open(sd_m, sd_m.kick + 40.0)
+      and not ac.pens_open(sd_m, sd_m.kick + 180.0))
+
+
+def sd_kick(aim_, power_, dive_):
+    p_ = ac.Penalties(1, 0.0)
+    p_.rng.choice = lambda seq_: dive_
+    p_.aim, p_.power, p_.phase = aim_, power_, "power"
+    p_.shoot(0.0)
+    return p_.kicks[-1]
+
+
+check("a penalty: over the bar, wide, off the post, saved, or in",
+      sd_kick(0.5, 0.97, -0.62) == "OVER" and sd_kick(1.0, 0.7, 0.0) == "WIDE"
+      and sd_kick(-0.95, 0.7, 0.62) == "POST" and sd_kick(0.6, 0.7, 0.62) == "SAVED"
+      and sd_kick(-0.6, 0.7, 0.62) == "GOAL" and sd_kick(0.1, 0.2, 0.0) == "SAVED"
+      and sd_kick(0.5, 0.7, 0.0) == "GOAL")
+sd_p = ac.Penalties(3, 0.0)
+sd_t = 0.0
+for _ in range(5):
+    sd_p.press(sd_t)
+    sd_p.press(sd_t + 0.4)
+    sd_t += 3.0
+    sd_p.update(sd_t)
+check("five kicks and done, the prize by how many went in",
+      sd_p.phase == "done" and len(sd_p.kicks) == 5
+      and sd_p.prize == ac.PEN_PRIZES.get(sd_p.scored(), 0))
+# Drawing it, every mode, every size, big and small.
+sd_err = []
+sd_st = ac.Stands()
+for t_ in (-20.0, 10.0, 45.0, 100.0, 150.0, 215.0, 230.0):
+    clock_ = 50 * ac.MATCH_CYCLE + t_
+    w_m, b_m = sd_st.now_on(sd, clock_)
+    w_m.update(clock_)
+    if t_ == 45.0:
+        sd_st.place(b_m, "draw", 25, 0.0)
+        sd_st.say("$25 on a draw at 3.1", 0.0)
+    for w_, h_ in ((40, 12), (60, 20), (100, 30), (160, 45), (299, 87), (300, 90),
+                   (333, 101), (451, 133)):
+        for sel_ in (0, 5):
+            sd_st.sel = sel_
+            try:
+                ac.render_stadium(sd, sd_st, w_m, b_m, w_, h_, 0.0, clock_)
+            except Exception as e_:
+                sd_err.append(("stands", t_, w_, h_, repr(e_)))
+for w_, h_ in ((39, 15), (60, 20), (100, 30), (160, 45), (300, 90), (451, 133)):
+    p_ = ac.Penalties(9, 0.0)
+    for t_ in (0.3, 0.9, 1.0, 1.3, 1.8, 3.5):
+        if t_ in (0.9, 1.3):
+            p_.press(t_)
+        p_.update(t_)
+        try:
+            ac.render_penalties(sd, p_, w_, h_, t_)
+        except Exception as e_:
+            sd_err.append(("pens", t_, w_, h_, repr(e_)))
+check("the stands and the penalties draw at every size, every phase", not sd_err,
+      str(sd_err[:3]))
+clock_ = 50 * ac.MATCH_CYCLE + 45.0
+w_m, b_m = sd_st.now_on(sd, clock_)
+sd_small = "\n".join("".join(r_) for r_ in
+                     ac.render_stadium(sd, sd_st, w_m, b_m, 160, 45, 0.0, clock_)[0])
+sd_big = "\n".join("".join(r_) for r_ in
+                   ac.render_stadium(sd, sd_st, w_m, b_m, 300, 90, 0.0, clock_)[0])
+ac._big_screens[0] = False
+sd_z = "\n".join("".join(r_) for r_ in
+                 ac.render_stadium(sd, sd_st, w_m, b_m, 300, 90, 0.0, clock_)[0])
+ac._big_screens[0] = True
+check("big, the scoreboard in block letters; small and with z, plain",
+      w_m.teams[0][0] in sd_small and w_m.teams[0][0] not in sd_big.split("\n")[1]
+      and sd_big.count("#") > sd_small.count("#") + 20
+      and w_m.teams[0][0] in sd_z.split("\n")[1])
+check("the window's prices, the bet on, and the picked bet always in sight",
+      "THE WINDOW" in sd_small and "$25 draw" in sd_small.replace(
+          "a draw", "draw") and "NO MORE GOALS" in "\n".join(
+          "".join(r_) for r_ in ac.render_stadium(sd, sd_st, w_m, b_m, 70, 24, 0.0,
+                                                  clock_)[0]))
+ac._night_skip, ac._match_shift[0], ac._clock[0] = sd_skip, sd_shift, sd_clock
 
 # --- the coast ----------------------------------------------------------------
 # East of the start the city ends at the sea: a row of hotels, a road along the

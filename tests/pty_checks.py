@@ -493,6 +493,28 @@ def cases(run, report):
             print("    no rack, no shot, not given up, or not out")
             ph_ok = False
         ok &= ph_ok
+    # The stadium on a game night: < on the panel for one, the checks' jump to
+    # across the street from the gate, in through the turnstiles, $25 on a
+    # draw at the window, five penalties started and one taken, x back to the
+    # seat, x out. On a big window, z off and on as well.
+    for sd_size in ((110, 34), (300, 90)):
+        sd_st, sd_out = run(
+            [(F1, .5), (b"<", .4), (b"\x01U", 1.5)] + IN
+            + [(b"", 1.0), (b"n", .3), (b"d", .3), (b"p", .6), (b"z", .4), (b"z", .4),
+               (b"k", .6), (b"p", .5), (b"p", 3.0), (b"x", 1.0), (b"x", 1.5)],
+            cols=sd_size[0], rows=sd_size[1])
+        sd_ok = report("a bet and penalties at the stadium, %dx%d" % sd_size,
+                       sd_st, sd_out)
+        sd_plain = ANSI.sub(b"", sd_out).decode("utf-8", "replace")
+        if sd_ok and sd_out and not (
+                "THE WINDOW" in sd_plain and "$25 on" in sd_plain
+                # curses sends only what changed: the street's line in pieces
+                and max(sd_plain.rfind("ws walk"), sd_plain.rfind("facing"))
+                > sd_plain.rfind("PENALTIES")
+                > sd_plain.find("THE WINDOW") > 0):
+            print("    not in, no bet, no penalties, or not out")
+            sd_ok = False
+        ok &= sd_ok
     ok &= report("a jump off a roof takes you off the roof", *run(
         [(F1, .5), (b"\x01^", 1.5)] + [(b"\x1bOA", .3)] * 6
         + [(b"", 7.0), (F1, .4), (b"\x01c", 1.0), (b"w", .3)], cols=110, rows=34))

@@ -30,7 +30,7 @@ nothing saved.
 - **Weather that runs itself** — rain that comes and goes, rare and violent storms, fog nights,
   snow, a blackout, and a night sky with its own character every night.
 - **Places to go into** — a casino, an arcade with six games and a pool table, a bowling alley,
-  a karaoke bar, minigolf, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
+  a karaoke bar, minigolf, an aquarium, a stadium, a stock exchange, a cinema, a club, a temple, a library,
   ramen shops, a diner, rooftop bars and more.
 - **A plane to fly** — real handling, a full cockpit, a tower that talks you down, an autopilot,
   flight plans to other airports, crosswinds, and thunderstorms out there you can fly into.
@@ -177,7 +177,7 @@ And two things outside the terminal:
 - **Weather that runs itself** — rain that comes and goes, rare and violent storms, fog nights,
   snow, a blackout, and a night sky with its own character every night.
 - **Places to go into** — a casino, an arcade with six games and a pool table, a bowling alley,
-  a karaoke bar, minigolf, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
+  a karaoke bar, minigolf, an aquarium, a stadium, a stock exchange, a cinema, a club, a temple, a library,
   ramen shops, a diner, rooftop bars and more.
 - **A plane to fly** — real handling, a full cockpit, a tower that talks you down, an autopilot,
   flight plans to other airports, crosswinds, and thunderstorms out there you can fly into.
@@ -267,6 +267,10 @@ the city is infinite, identical every time you walk back to it, and held in no m
   forest, a glass tunnel with the open sea on both sides and over your head - sharks, a manta
   and a turtle passing above you - the jellies, the deep, and at the very end the giant squid's
   window, if you wait.
+- **A stadium** with floodlights you can see from across the city. On game nights there is a
+  roar from streets away and the turnstiles open: watch the match from the stands, eleven a
+  side and really played; bet on it at the window as the prices move with the score; and at
+  half-time take five penalties against the keeper for money.
 - **A stock exchange**, its ticker running across the front in green and red, and inside a trading
   floor with sixteen made-up stocks to buy and sell as they move every thirty seconds — bull and
   bear markets, sectors and hot streaks.

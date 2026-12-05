@@ -116,3 +116,9 @@ the rocket. The Moon has no key: it is an easter egg, found by flying.
 **`)`, still scenes** (VIEWS, 2026-11-24): the screensaver of fixed views - see Away from the
 keyboard. Only from the street or the skyline. Stands aside for ctrl-a, whose `)` is the
 highway.
+
+**`<`, a game night** (NIGHTLIFE, under closing time, 2026-12-05; AND THE REST was
+already as tall as an 80x24 window allows): on to the next game night, the next
+kick-off in twenty seconds - then a taxi to the stadium, which has no key of its own (a taxi
+destination). ctrl-a `U` is the checks' jump to across the street from its gate. See The
+stadium.
