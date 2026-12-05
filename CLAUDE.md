@@ -87,7 +87,7 @@ or change something. Notes cross-reference each other by title ("see The univers
 - `bowling-alley.md` - The bowling alley
 - `karaoke-bar.md` - The karaoke bar
 - `minigolf-course.md` - The minigolf course
-- `pool-hall.md` - The pool hall
+- `pool-hall.md` - The pool table, in the arcade (a pool hall until 2026-12-05)
 - `aquarium.md` - The aquarium, and the tunnel under the sea
 - `rooftop-bar.md` - The rooftop bar
 - `up-the-fire-escapes.md` - Up the fire escapes

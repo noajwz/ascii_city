@@ -3774,7 +3774,7 @@ def lot(i, j):
         # and be invisible.
         b["club"] = b["casino"] = b["tower"] = b["cinema"] = None
         b["diner"] = b["billboard"] = b["arcade"] = b["exchange"] = None
-        b["bowling"] = b["karaoke"] = b["minigolf"] = b["pool"] = None
+        b["bowling"] = b["karaoke"] = b["minigolf"] = None
         b["temple"] = b["warehouse"] = b["museum"] = b["aquarium"] = None
         if d is INDUSTRIAL:
             wh = zone_warehouse(*zone_home("industrial", i, j))
@@ -3924,18 +3924,6 @@ def lot(i, j):
                                                     % len(GOLF_NAMES)],
                                  "seed": _mix(i, j, 3007) % 9973,
                                  "height": b["height"]}
-        elif (_mix(i, j, 7301) % POOL_ODDS == 0 and not d["park"]
-              and d["name"] not in ("financial", "residential")):
-            # Low and dark, with its door and its windows on the street: the
-            # lamps over the tables are what you see of it from across the road.
-            face = _road_face(i, j, (_mix(i, j, 7303) >> 9) % 4)
-            if face is not None:
-                b["height"] = POOL_H
-                b["pool"] = {"door": face, "u": CELL * 0.5, "i": i, "j": j,
-                             "name": POOL_NAMES[(_mix(i, j, 7305) >> 9)
-                                                % len(POOL_NAMES)],
-                             "seed": _mix(i, j, 7307) % 9973,
-                             "height": b["height"]}
         elif _mix(i, j, 3201) % TEMPLE_ODDS == 0 and d["name"] != "financial":
             # Stone among the shopfronts, with its front on a street, and
             # low: the rose window over the door has to be in sight from
@@ -3971,7 +3959,7 @@ def lot(i, j):
                 and b["cinema"] is None and b["diner"] is None
                 and b["arcade"] is None and b["exchange"] is None and not d["park"]
                 and b["bowling"] is None and b["karaoke"] is None
-                and b["minigolf"] is None and b["pool"] is None
+                and b["minigolf"] is None
                 and b["temple"] is None and b["warehouse"] is None
                 and d["name"] in BILL_DISTRICTS and 8.0 <= b["height"] <= 12.0
                 and _mix(i, j, 2405) % BILL_ODDS == 0):
@@ -3986,14 +3974,13 @@ def lot(i, j):
             b["club"] = b["casino"] = b["tower"] = b["cinema"] = b["diner"] = None
             b["arcade"] = b["bowling"] = b["exchange"] = b["temple"] = None
             b["warehouse"] = b["billboard"] = b["karaoke"] = b["minigolf"] = None
-            b["pool"] = None
             b["height"] = min(b["height"], cap)
         b["center"] = center_at(i, j)
         if b["center"] is not None:
             b["height"] = CENTER_H
             b["club"] = b["casino"] = b["cinema"] = b["diner"] = None
             b["arcade"] = b["billboard"] = b["tower"] = b["exchange"] = None
-            b["bowling"] = b["karaoke"] = b["minigolf"] = b["pool"] = None
+            b["bowling"] = b["karaoke"] = b["minigolf"] = None
             b["temple"] = b["warehouse"] = None
             b["tree"] = False
         lm = landmark_at(i, j)
@@ -4003,7 +3990,7 @@ def lot(i, j):
             b["height"] = LANDMARK_BASE if ring == 0 else LANDMARK_H
             b["club"] = b["casino"] = b["cinema"] = b["diner"] = None
             b["arcade"] = b["billboard"] = b["tower"] = b["exchange"] = None
-            b["bowling"] = b["karaoke"] = b["minigolf"] = b["pool"] = None
+            b["bowling"] = b["karaoke"] = b["minigolf"] = None
             b["temple"] = b["warehouse"] = None
             b["tree"] = False
             if (i, j) == lm["lobby"]:
@@ -4018,7 +4005,7 @@ def lot(i, j):
                 and approach_cap(i, j) is None and seafront_cap(i, j) is None
                 and all(b[k_] is None for k_ in (
                     "casino", "club", "tower", "cinema", "diner", "arcade", "bowling",
-                    "karaoke", "minigolf", "pool", "temple", "exchange", "warehouse",
+                    "karaoke", "minigolf", "temple", "exchange", "warehouse",
                     "billboard", "center", "landmark"))):
             face = _road_face(i, j, (_mix(i, j, 5903) >> 9) % 4)
             if face is not None:
@@ -4034,7 +4021,7 @@ def lot(i, j):
                 and approach_cap(i, j) is None and seafront_cap(i, j) is None
                 and all(b[k_] is None for k_ in (
                     "casino", "club", "tower", "cinema", "diner", "arcade", "bowling",
-                    "karaoke", "minigolf", "pool", "temple", "exchange", "warehouse",
+                    "karaoke", "minigolf", "temple", "exchange", "warehouse",
                     "billboard", "center", "landmark", "museum"))):
             face = _road_face(i, j, (_mix(i, j, 8103) >> 9) % 4)
             if face is not None:
@@ -11102,9 +11089,6 @@ def draw_wall_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi,
     if b["karaoke"] is not None:
         return draw_karaoke_column(ch, co, v, sx, dist, b, face, u,
                                    r_lo, r_hi, edge, cont, now)
-    if b["pool"] is not None:
-        return draw_pool_column(ch, co, v, sx, dist, b, face, u,
-                                r_lo, r_hi, edge, cont, now)
     if b["minigolf"] is not None:
         return draw_minigolf_column(ch, co, v, sx, dist, b, face, u,
                                     r_lo, r_hi, edge, cont, now)
@@ -12011,10 +11995,6 @@ def collect_glow(v, now, wet):
                 if f == b["minigolf"]["door"]:
                     p = face_point(i, j, f, CELL * 0.5, 1.0, 0.0)
                     _spill(glow, p[0], p[2], 5.0, BULB_DIM)
-                continue
-            if b["pool"] is not None:
-                p = face_point(i, j, f, CELL * 0.5, 1.0, 0.0)
-                _spill(glow, p[0], p[2], 5.5, NEON[5 % len(NEON)][1])
                 continue
             if b["arcade"] is not None:
                 # The pavement in front takes the colour of whatever the
@@ -21647,7 +21627,7 @@ def climbable(i, j, f):
             and b["casino"] is None and b["tower"] is None
             and b["arcade"] is None and b["exchange"] is None
             and b["bowling"] is None and b["karaoke"] is None
-            and b["minigolf"] is None and b["pool"] is None
+            and b["minigolf"] is None
             and b["temple"] is None and b["warehouse"] is None
             and b["museum"] is None and b["aquarium"] is None):
         return False
@@ -23760,16 +23740,12 @@ def draw_minigolf_front(ch, co, v, walls, golf, world, now):
              ">" if int(now * 2.0) % 2 else ")", ROU_RED)
 
 
-# The pool hall. Low and dark, a row of green lamps hanging over the tables
-# in its windows and POOL over the door, an eight ball and a cue in neon going
-# at it; inside, a table seen from above under the lamps, and somebody leaning
-# on a cue who will play you for money. Eight-ball by the bar rules, and it is
-# really played: sixteen balls on a nine-foot table, in inches, rolling,
-# knocking into each other and off the cushions and dropping into the pockets.
-POOL_ODDS = 900         # on its own hash, like the karaoke bar
-POOL_H = 7.5            # a storey and a bit: the lamps in the windows in sight
-POOL_NAMES = ["THE CORNER POCKET", "EIGHT BALL", "BANK SHOT", "THE GREEN ROOM",
-              "SIDE POCKET", "CUE CLUB", "THE RACK", "BEHIND THE EIGHT"]
+# The pool table in the arcade, past the last cabinet: a table seen from above
+# under two lamps, and somebody leaning on a cue who will play you for money.
+# Eight-ball by the bar rules, and it is really played: sixteen balls on a
+# nine-foot table, in inches, rolling, knocking into each other and off the
+# cushions and dropping into the pockets. It was a building of its own, the
+# pool hall, until 2026-12-05.
 POOL_STAKES = [10, 25, 50, 100, 250]     # a rack, and n goes round them
 POOL_L, POOL_W = 100.0, 50.0             # a nine-foot table's bed, in inches
 POOL_R = 1.125                           # a ball
@@ -24757,128 +24733,6 @@ def render_pool(hall, game, width, height, now):
     return ch, co
 
 
-def draw_pool_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi, edge, cont, now):
-    """One column of a pool hall: low, dark brick, a band of green neon under
-    the roof, and along the bottom the windows, each with a table in it under
-    its green lamp - the lamp hanging over the cloth and the cloth lit."""
-    scale = v.fy / dist
-    hall = b["pool"]
-    n = len(NEON)
-    roof = int(round(v.horizon - (b["height"] - v.eye) * scale))
-    foot = int(round(v.horizon + v.eye * scale))
-    tube = NEON[5 % n][0]
-    if edge:
-        for y in range(r_lo, r_hi + 1):
-            ch[y][sx] = "|"
-            co[y][sx] = FLASH if v.flash > 0.35 else tone_colour("dark", 0.5)
-        return roof, None, foot, None, ()
-    prev_roof, prev_awn, prev_foot = cont[:3]
-    awning = int(round(v.horizon - (FLOOR_H - v.eye) * scale))
-    facade_line(ch, co, sx, roof, prev_roof, r_lo, r_hi, "=",
-                roof_colour(b, dist, v.flash, v.cover))
-    facade_line(ch, co, sx, awning, prev_awn, r_lo, r_hi, "-",
-                FLASH if v.flash > 0.35 else tone_colour("dark", 0.3))
-    band = int(round(v.horizon - ((b["height"] - 0.5) - v.eye) * scale))
-    if r_lo <= band <= r_hi and chase(u * 0.7, now, 1.4):
-        ch[band][sx], co[band][sx] = "=", tube
-    # Brick above the windows, the odd one picked out.
-    for y in range(max(r_lo, band + 1), min(r_hi, awning - 1) + 1):
-        if _mix(int(u * 3.0) + face * 11, y, 7315) % 9 == 0:
-            ch[y][sx], co[y][sx] = ".", tone_colour("dark", 0.6)
-    top = awning + 1
-    if abs(u - hall["u"]) < 0.9 and face == hall["door"]:
-        for y in range(max(r_lo, top), min(r_hi, foot - 1) + 1):
-            ch[y][sx], co[y][sx] = "#", BULB
-    else:
-        # A table to a window - one either side of the door, three along a
-        # wall without one: the lamp hanging over it, its light, the cloth
-        # with a ball or two on it, the legs.
-        if face == hall["door"]:
-            lo = 0.15 if u < hall["u"] else hall["u"] + 0.95
-            span = hall["u"] - 1.1
-        else:
-            lo = int(u / (CELL / 3.0)) * (CELL / 3.0) + 0.08
-            span = CELL / 3.0 - 0.16
-        f = (u - lo) / span
-        if 0.0 < f < 1.0:
-            shade = int(round(v.horizon - ((FLOOR_H - 0.5) - v.eye) * scale))
-            cloth = int(round(v.horizon - (0.85 - v.eye) * scale))
-            over = 0.25 < f < 0.75
-            ball = _mix(int(u * 5.0), face + hall["seed"], 7317)
-            for y in range(max(r_lo, top), min(r_hi, foot - 1) + 1):
-                if y == shade and over:
-                    ch[y][sx] = ("/" if f < 0.31 else "\\" if f > 0.69 else "~")
-                    co[y][sx] = ROU_GREEN
-                elif y < shade and abs(f - 0.5) < 0.04:
-                    ch[y][sx], co[y][sx] = "|", tone_colour("dark", 0.6)
-                elif y == cloth and 0.1 < f < 0.9:
-                    ch[y][sx], co[y][sx] = "=", mus("green")
-                elif y == cloth - 1 and 0.2 < f < 0.8 and ball % 4 == 0:
-                    ch[y][sx], co[y][sx] = "o", pool_colour(1 + (ball >> 4) % 15)
-                elif y > cloth and (abs(f - 0.14) < 0.05 or abs(f - 0.86) < 0.05):
-                    ch[y][sx], co[y][sx] = "|", tone_colour("dark", 0.5)
-                elif shade < y < cloth and 0.3 < f < 0.7:
-                    ch[y][sx], co[y][sx] = ".", BULB_DIM
-    facade_line(ch, co, sx, foot, prev_foot, r_lo, r_hi, "_", CURB)
-    return roof, awning, foot, None, ()
-
-
-POOL_SIGN_BALL = (" .-. ", "( 8 )", " '-' ")
-
-
-def draw_pool_front(ch, co, v, walls, hall, world, now):
-    """POOL over the door, big when you are near enough, the hall's name under
-    it, and beside it a neon cue drawing back and hitting an eight ball, which
-    lights up when it is hit. Screen space, for the casino marquee's reason."""
-    pr = v.project(world[0], world[1], world[2])
-    if pr is None or pr[2] > 80.0:
-        return
-    sx, sy, dist = int(round(pr[0])), int(round(pr[1])), pr[2]
-    n = len(NEON)
-    word = "POOL"
-    big = dist < ARCADE_BIG and big_width(word) + 24 <= v.width
-    w = max((big_width(word) if big else len(word)) + 8, len(hall["name"]) + 4)
-    rows = 7 if big else 3
-    x0, y0 = sx - w // 2, sy - rows
-    tube = NEON[5 % n]
-    for r in range(rows + 1):
-        for x in range(x0, x0 + w):
-            if r in (0, rows) or x in (x0, x0 + w - 1):
-                lit = chase((x - x0 + r) * 0.4, now)
-                put_cell(ch, co, v, walls, x, y0 + r, dist, "o" if lit else ".",
-                         tube[0 if lit else 1])
-            else:
-                put_cell(ch, co, v, walls, x, y0 + r, dist, " ", GOLD_DIM)
-    if big:
-        lx = sx - big_width(word) // 2
-        for dx, dy, kk in big_cells(word):
-            put_cell(ch, co, v, walls, lx + dx, y0 + 1 + dy, dist, "#", tube[0])
-    else:
-        for kk, c in enumerate(word):
-            put_cell(ch, co, v, walls, sx - len(word) // 2 + kk, y0 + 1, dist, c,
-                     tube[0])
-    name = hall["name"]
-    for kk, c in enumerate(name):
-        put_cell(ch, co, v, walls, sx - len(name) // 2 + kk, y0 + rows - 1, dist, c,
-                 GOLD)
-    # The cue draws back slowly and goes in fast; the ball flashes when hit.
-    beat = (now + hall["seed"] % 7) % 2.0
-    back = int(3 * min(1.0, beat / 1.6)) if beat < 1.75 else 0
-    hit = beat >= 1.75 or beat < 0.25
-    bx = x0 + w + 8
-    by = y0 + rows - 2
-    for kk in range(6):
-        put_cell(ch, co, v, walls, bx - 2 - back - 6 + kk, by + 1, dist,
-                 "-" if kk < 5 else ">", mus("tan") if kk < 5 else mus("blue"))
-    for r, line in enumerate(POOL_SIGN_BALL):
-        body = line.strip()
-        lead = len(line) - len(line.lstrip())
-        for kk, c in enumerate(body):
-            # Solid between its edges, or the wall behind shows through it.
-            put_cell(ch, co, v, walls, bx + lead + kk, by + r, dist, c,
-                     FLASH if hit else NEON[(hall["seed"] + 6) % n][0])
-
-
 def bar_lines(say, room):
     """What the bartender says, broken at the spaces to fit."""
     lines = [""]
@@ -25673,7 +25527,7 @@ def fire_near(x, z):
 
 
 # What goes out in a blackout: anything on a facade that is lit by the mains.
-LIGHT_PROPS = {"arcade", "museum", "aquarium", "bowling", "karaoke", "minigolf", "pool",
+LIGHT_PROPS = {"arcade", "museum", "aquarium", "bowling", "karaoke", "minigolf",
                "blade", "bulb",
                "cinema", "diner", "exchange", "store",
                "hung",
@@ -25744,11 +25598,6 @@ def draw_props(ch, co, v, walls, now, wet):
                 if f == b["karaoke"]["door"]:
                     w = face_point(i, j, f, CELL * 0.5, 0.5, FLOOR_H + 0.6)
                     props.append((_d2(v, w), "karaoke", b["karaoke"], w, (nx, nz)))
-                continue
-            if b["pool"] is not None:
-                if f == b["pool"]["door"]:
-                    w = face_point(i, j, f, CELL * 0.5, 0.5, FLOOR_H + 0.6)
-                    props.append((_d2(v, w), "pool", b["pool"], w, (nx, nz)))
                 continue
             if b["minigolf"] is not None:
                 if f == b["minigolf"]["door"]:
@@ -25866,8 +25715,6 @@ def draw_props(ch, co, v, walls, now, wet):
             draw_bowling_front(ch, co, v, walls, s, world, now)
         elif kind == "karaoke":
             draw_karaoke_front(ch, co, v, walls, s, world, now)
-        elif kind == "pool":
-            draw_pool_front(ch, co, v, walls, s, world, now)
         elif kind == "minigolf":
             draw_minigolf_front(ch, co, v, walls, s, world, now)
         elif kind == "exchange":
@@ -29091,7 +28938,6 @@ def plain_front(b):
     return not (b["tree"] or b["club"] is not None or b["casino"] is not None
                 or b["arcade"] is not None or b["bowling"] is not None
                 or b["karaoke"] is not None or b["minigolf"] is not None
-                or b["pool"] is not None
                 or b["temple"] is not None or b["exchange"] is not None
                 or b["museum"] is not None or b["aquarium"] is not None)
 
@@ -29672,7 +29518,7 @@ def _store_fits(i, j, f):
         return False
     return not any(b[k] is not None for k in (
         "casino", "club", "tower", "cinema", "diner", "arcade", "bowling", "karaoke",
-        "minigolf", "pool", "temple", "exchange", "warehouse", "center", "landmark",
+        "minigolf", "temple", "exchange", "warehouse", "center", "landmark",
         "museum", "aquarium"))
 
 
@@ -30589,7 +30435,7 @@ def venue_at(x, z):
                 continue
             b = lot(i, j)
             for kind in ("casino", "club", "tower", "cinema", "diner", "arcade",
-                         "bowling", "karaoke", "minigolf", "pool", "temple",
+                         "bowling", "karaoke", "minigolf", "temple",
                          "exchange", "warehouse", "museum", "aquarium"):
                 v = b[kind]
                 if v is None:
@@ -31690,7 +31536,7 @@ def render_arcade(arc, width, height, now, sel=None):
     span = count * (cab_w + 2) - 2
     left = (width - span) // 2
     for m_, game in enumerate(order):
-        mine = sel is not None and m_ == sel % count
+        mine = sel is not None and m_ == sel % (count + 1)
         colour = ((FLASH if int(now * 3) % 2 else GOLD) if mine
                   else NEON[(arc["seed"] + m_ * 3) % n][0])
         if k > 1:
@@ -31717,9 +31563,65 @@ def render_arcade(arc, width, height, now, sel=None):
                     ch[yy][px + dx], co[yy][px + dx] = c, CURB
         if m_ == 0 and int(now * 4) % 2:
             _text(ch, co, y + cab_h - 5, px + 5, "!", FLASH)
+    draw_arcade_pool(ch, co, arc, y + cab_h, k, now,
+                     sel is not None and sel % (count + 1) == count)
     _text(ch, co, height - 1, max(1, width // 2 - 10), "-- the way out (s) --",
           GOLD_DIM)
     return ch, co
+
+
+def draw_arcade_pool(ch, co, arc, y0, k, now, mine):
+    """The pool table on the carpet in front of the cabinets, from above:
+    the wood, the cloth, a rack of balls and the cue ball, and whoever is
+    leaning on a cue beside it. Past the last cabinet with a and d; lit and
+    pointed at when it is the one picked. On a window with no room for it,
+    the words."""
+    height, width = len(ch), len(ch[0])
+    room = height - 1 - y0          # carpet rows, the way out left clear
+    tw, th = 26 * k, 3 * k + 2      # the cloth's width and the table's rows
+    name = HUSTLERS[arc["seed"] % len(HUSTLERS)][0]
+    rev = curses.A_REVERSE
+    if room < th + 2 or width < tw + 8:
+        if room >= 1:
+            word = "[ POOL TABLE ]" if not mine else "> POOL TABLE <"
+            _text(ch, co, y0, (width - len(word)) // 2, word,
+                  (FLASH if int(now * 3) % 2 else GOLD) if mine else mus("felt"))
+        return
+    x0 = (width - tw) // 2
+    ty = y0 + 1 + (room - th - 1) // 2
+    for yy in range(ty, ty + th):                   # the wood, then the cloth
+        for x in range(x0 - k, x0 + tw + k):
+            if 0 <= x < width:
+                ch[yy][x], co[yy][x] = " ", WOOD | rev
+    for yy in range(ty + 1, ty + th - 1):
+        for x in range(x0 + k, x0 + tw - k):
+            ch[yy][x], co[yy][x] = " ", mus("felt") | rev
+    for px in (x0 - k, x0 + tw // 2, x0 + tw + k - 1):       # the pockets
+        for yy in (ty, ty + th - 1):
+            if 0 <= px < width:
+                ch[yy][px], co[yy][px] = " ", 0
+    mid = ty + th // 2
+    rx = x0 + tw * 3 // 4
+    for c_ in range(3):                             # the rack, a triangle
+        for r_ in range(c_ + 1):
+            yy = mid - c_ + 2 * r_
+            if ty < yy < ty + th - 1:
+                n_ = 1 + (c_ * 3 + r_ * 5) % 15
+                for d_ in range(k):
+                    ch[yy][rx + c_ * 2 * k + d_] = " "
+                    co[yy][rx + c_ * 2 * k + d_] = pool_colour(n_) | rev
+    for d_ in range(k):                             # the cue ball, and the cue
+        ch[mid][x0 + tw // 4 + d_], co[mid][x0 + tw // 4 + d_] = " ", SNOW | rev
+    if mine:
+        for x in range(x0 + 2 * k, x0 + tw // 4 - k):
+            ch[mid][x], co[mid][x] = "=", mus("tan") | rev
+        _text(ch, co, ty - 1, x0 + tw // 2 - 1, "vvv", FLASH)
+    said = " %s is leaning on a cue " % name.lower()
+    if ty + th < height - 1:
+        sx_ = (width - len(said)) // 2
+        for d_, c_ in enumerate(said):              # clear of the carpet
+            ch[ty + th][sx_ + d_] = c_
+            co[ty + th][sx_ + d_] = GOLD if mine else GOLD_DIM
 
 
 # ---------------------------------------------------------------------------
@@ -32458,7 +32360,7 @@ CHEAT_HIDDEN = [
     ("]", "building site", "site"), ("}", "empty lot", "plot"),
     ("(", "fountain show", "fountain"), ('"', "the library", "library"),
     (".", "a flight", "flight"), ("z", "the museum", "museum"),
-    ("U", "the pool hall", "pool"), ("Q", "the aquarium", "aquarium"),
+    ("Q", "the aquarium", "aquarium"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -33521,8 +33423,6 @@ def find_place(x, z, kind):
         return _doorway(x, z, 2901, "karaoke", KARAOKE_ODDS)
     if kind == "minigolf":
         return _doorway(x, z, 3001, "minigolf", GOLF_ODDS)
-    if kind == "pool":
-        return _doorway(x, z, 7301, "pool", POOL_ODDS)
     if kind == "museum":
         return _museum_spot(x, z)
     if kind == "aquarium":
@@ -35114,7 +35014,7 @@ TAXI_DESTS = [("the casino", "casino"), ("the club", "club"),
               ("the beach", "beach"), ("the pier", "seapier"),
               ("the launch pad", "launchpad"), ("the harbour", "harbour"),
               ("the tackle shop", "tackle"), ("the fishing boat", "herring"),
-              ("the museum", "museum"), ("the pool hall", "pool"),
+              ("the museum", "museum"),
               ("the aquarium", "aquarium")]
 DRIVER_SAYS = ["Busy night.", "Where you headed, friend?", "Meter's running.",
                "You see the fireworks over the bay? I saw them once.",
@@ -41678,11 +41578,12 @@ POOL_HUD = (" %s  -  a d aim  -  w s spin  -  p the power, p again shoots  "
 POOL_PLACE_HUD = (" %s  -  ball in hand: arrows move it  -  p puts it down  "
                   "-  x concedes ")
 POOL_WAIT_HUD = " %s  -  %s is at the table  -  x concedes "
-POOL_OUT_HUD = (" %s  -  p racks them, $%d  -  n the stake  -  x walks out  "
+POOL_OUT_HUD = (" %s  -  p racks them, $%d  -  n the stake  -  x leaves the table  "
                 "-  q quit ")
 KARA_OUT_HUD = (" %s  -  p sings a song, $%d  -  n the next one  -  x walks out  "
                 "-  q quit ")
-ARCADE_HUD = (" in the %s arcade  -  ad choose a game  -  p plays  -  x walks out"
+ARCADE_HUD = (" in the %s arcade  -  ad choose a game or the pool table  -  p plays"
+              "  -  x walks out"
               "  -  q quit ")
 GAME_HUD = " playing %s  -  %s  -  x leaves the cabinet  -  q quit "
 STRIKER_HUD = (" at the strength tester at %d,%d  -  p swings the hammer  -  x walks"
@@ -44726,7 +44627,7 @@ MUS_256 = {
     "pink": 218, "hot": 206, "violet": 135, "plum": 54, "lilac": 183,
     "umber": 95, "ochre": 178, "olive": 100, "peach": 223, "slate": 67,
     "lcd0": 22, "lcd1": 64, "lcd2": 106, "lcd3": 149,
-    "felt": 28,             # the pool hall's cloth, under the lamps
+    "felt": 28,             # the pool table's cloth, under the lamps
 }
 MUS_RAMP = " .:-=+*#%@"
 
@@ -47636,7 +47537,8 @@ def main(stdscr):
     arms = []                   # what the claw machines have given you
     claw = None                 # the last claw machine you stood at
     at_claw = False             # and are you standing at it now
-    play = {"arc": None, "sel": 0, "game": None, "hi": {}}   # at the arcade
+    play = {"arc": None, "sel": 0, "game": None, "hi": {},   # at the arcade
+            "pool": False}      # and at its pool table
     broker = Broker(wallet)     # your account at the exchange
     at_exchange = False
     at_arcade = False
@@ -47649,7 +47551,7 @@ def main(stdscr):
     golf = None                 # a round of minigolf, while you are at the course
     golf_best = {}              # your best round at each course, for the session
     at_pool = False
-    cues = None                 # the table you are at in the pool hall
+    cues = None                 # the arcade's pool table, while you are at it
     pool_tables = {}            # each hall's table, and the racks won there, a session
     at_temple = False
     at_mission = False
@@ -47701,7 +47603,7 @@ def main(stdscr):
                     continue
                 # A blank is skipped - erase() has cleared it - unless it is
                 # reverse video, where the blank is the colour: the corner
-                # store's white, the rocket's body, the pool hall's cloth.
+                # store's white, the rocket's body, the pool table's cloth.
                 if ((c != " " or row_co[x] & curses.A_REVERSE)
                         and not (y == height - 1 and x == width - 1)):
                     try:
@@ -48672,6 +48574,11 @@ def main(stdscr):
                     note, note_at = "the stake is $%d a rack" % cues.stake, now
             elif at_pool and key in (ord("n"), ord("N")):
                 cues.next_stake(now)
+            elif at_pool and key in (ord("x"), ord("X")):
+                play["pool"] = False    # back to the cabinets
+            elif at_pool and key in (curses.KEY_LEFT, ord("a"), curses.KEY_RIGHT,
+                                     ord("d")):
+                pass
             elif at_arcade and play["game"] is not None:
                 # Playing: the keys are the game's, but for x, which leaves.
                 g_ = play["game"]
@@ -48696,9 +48603,12 @@ def main(stdscr):
             elif at_arcade and key in (ord("p"), ord("P")):
                 order_ = arcade_order(play["arc"], stdscr.getmaxyx()[1],
                                       stdscr.getmaxyx()[0])
-                name = order_[play["sel"] % len(order_)]
-                if wallet.take(ARCADE_COST):
-                    play["game"] = GAMES[name](_spin_rng.randrange(1 << 30), now)
+                sel_ = play["sel"] % (len(order_) + 1)
+                if sel_ == len(order_):
+                    play["pool"] = True     # the pool table, past the cabinets
+                elif wallet.take(ARCADE_COST):
+                    play["game"] = GAMES[order_[sel_]](_spin_rng.randrange(1 << 30),
+                                                       now)
                 else:
                     note, note_at = "a game is $%d" % ARCADE_COST, now
             elif at_striker and key in (ord("p"), ord("P")):
@@ -49301,15 +49211,6 @@ def main(stdscr):
             golf = None
         elif golf is None:
             golf = Minigolf()
-        at_pool = venue is not None and venue[0] == "pool"
-        if not at_pool:
-            if cues is not None and cues.playing:
-                cues.concede(now)       # walked out on a rack: it is theirs
-            cues = None
-        elif cues is None:
-            cues = pool_tables.setdefault(venue[1]["seed"], Pool(venue[1]["seed"]))
-            if not cues.over:
-                cues.say("hello", now)
         at_temple = venue is not None and venue[0] == "temple"
         at_mission = venue is not None and venue[0] == "mission"
         if venue is None or venue[0] != "telescope":
@@ -49318,8 +49219,19 @@ def main(stdscr):
             booth = None                # out of the temple is out of the booth
         if not at_arcade:
             play["game"] = None
+            play["pool"] = False
         elif play["arc"] is None or play["arc"]["seed"] != venue[1]["seed"]:
-            play.update(arc=venue[1], sel=0, game=None)
+            play.update(arc=venue[1], sel=0, game=None, pool=False)
+        # The pool table at the back of the arcade, and whoever is at it.
+        at_pool = at_arcade and play["pool"]
+        if not at_pool:
+            if cues is not None and cues.playing:
+                cues.concede(now)       # walked out on a rack: it is theirs
+            cues = None
+        elif cues is None:
+            cues = pool_tables.setdefault(venue[1]["seed"], Pool(venue[1]["seed"]))
+            if not cues.over:
+                cues.say("hello", now)
         at_striker = venue is not None and venue[0] == "striker"
         if at_striker and (striker is None or striker.col != venue[1]["col"]):
             striker = Striker(venue[1]["col"], arms, wallet)
@@ -49502,6 +49414,18 @@ def main(stdscr):
                     play["hi"][key_] = max(play["hi"].get(key_, 0), g_.score)
                 ch, co = render_game(g_, play["hi"].get(key_, 0), width, height, now)
                 hud = GAME_HUD % (g_.name.lower(), g_.controls)
+            elif at_pool:
+                cues.update(now)
+                if cues.payout:
+                    wallet.give(cues.payout)
+                    cues.payout = 0
+                ch, co = render_pool(venue[1], cues, width, height, now)
+                hall_ = "the pool table"
+                hud = (POOL_OUT_HUD % (hall_, cues.stake) if not cues.playing
+                       else POOL_WAIT_HUD % (hall_, cues.name.lower())
+                       if cues.turn == "him"
+                       else POOL_PLACE_HUD % hall_ if cues.phase == "place"
+                       else POOL_HUD % hall_)
             else:
                 ch, co = render_arcade(venue[1], width, height, now, play["sel"])
                 hud = ARCADE_HUD % venue[1]["name"].lower()
@@ -49523,17 +49447,6 @@ def main(stdscr):
                                      golf_best.get(seed))
             hud = (GOLF_HUD % venue[1]["name"].lower() if golf.playing
                    else GOLF_OUT_HUD % (venue[1]["name"].lower(), GOLF_COST))
-        elif venue is not None and venue[0] == "pool":
-            cues.update(now)
-            if cues.payout:
-                wallet.give(cues.payout)
-                cues.payout = 0
-            ch, co = render_pool(venue[1], cues, width, height, now)
-            hall_ = venue[1]["name"].lower()
-            hud = (POOL_OUT_HUD % (hall_, cues.stake) if not cues.playing
-                   else POOL_WAIT_HUD % (hall_, cues.name.lower()) if cues.turn == "him"
-                   else POOL_PLACE_HUD % hall_ if cues.phase == "place"
-                   else POOL_HUD % hall_)
         elif venue is not None and venue[0] == "karaoke":
             kara.update(now)
             ch, co = render_karaoke(venue[1], kara, width, height, now)

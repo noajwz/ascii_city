@@ -208,7 +208,7 @@ for _, name, kind in ac.CHEAT_PLACES + ac.CHEAT_HIDDEN:
     if kind in ("inside", "clubdoor", "club", "ramen", "tower", "escape", "cinema",
                 "diner", "billboard", "highway", "arcade", "claw", "roofparty",
                 "exchange", "metro", "bar", "lowroof", "bowling", "lair", "pilot",
-                "karaoke", "minigolf", "pool"):
+                "karaoke", "minigolf"):
         # These are meant to put you nose to the door - and a club fronts an
         # alley on purpose, so there is nowhere to stand back to.
         continue
@@ -2150,7 +2150,7 @@ check("and no two differ only by case", not case_twins_, " ".join(sorted(case_tw
 # it and somewhere you can stand.
 stuck_ = []
 for kind_ in ("inside", "ramen", "diner", "arcade", "exchange", "temple", "cinema",
-              "karaoke", "bowling", "minigolf", "pool", "lemonade", "telescope", "claw",
+              "karaoke", "bowling", "minigolf", "lemonade", "telescope", "claw",
               "striker"):
     sp_ = ac.find_place(x0, z0, kind_)
     if sp_ is None:
@@ -7382,18 +7382,44 @@ for back_ in (7.0, 11.0, 15.0):
         mg_seen += 1
 check("the course's name is up over its gate", mg_seen >= 2, str(mg_seen))
 
-# --- the pool hall -------------------------------------------------------------------
-ph_sp = ac.find_place(x0, z0, "pool")
-ph_v = ac.venue_at(ph_sp[0], ph_sp[1])
-check("the taxi's pool hall puts you in its door", ph_v is not None
-      and ph_v[0] == "pool" and ph_v[1]["name"] in ac.POOL_NAMES
-      and ("the pool hall", "pool") in ac.TAXI_DESTS)
-ph_all = [ac.lot(i_, j_)["pool"] for i_ in range(-400, 400) for j_ in range(-400, 400)
-          if not ac.is_open(i_, j_) and ac._mix(i_, j_, 7301) % ac.POOL_ODDS == 0
-          and ac.lot(i_, j_)["pool"] is not None]
-check("a few about, by different names", len(ph_all) > 20
-      and len({a_["name"] for a_ in ph_all}) >= 6, str(len(ph_all)))
-ph = ph_v[1]
+# --- the pool table, in the arcade ---------------------------------------------------
+# It was a building of its own, the pool hall, until 2026-12-05: gone from the
+# streets and the taxi, and the table is past the last cabinet in every arcade.
+check("no pool hall on the streets or in the taxi",
+      not any("pool" in ac.lot(i_, j_) for i_ in range(-40, 40) for j_ in range(-40, 40)
+              if not ac.is_open(i_, j_))
+      and all(k_ != "pool" for _, k_ in ac.TAXI_DESTS)
+      and all(k_ != "pool" for _, _, k_ in ac.CHEAT_PLACES + ac.CHEAT_HIDDEN))
+ph = ac.venue_at(*ac.find_place(x0, z0, "arcade")[:2])[1]
+
+
+def ph_pointed(on_, off_):
+    """Picked, the table has the vvv over it: a vvv on a row under the
+    cabinets that the first cabinet picked does not have, and the cabinet's
+    own gone (a cabinet's demo can have vvv in it too) - or, with no room
+    for the table, its name in arrows."""
+    if "> POOL TABLE <" in on_:
+        return True
+    on_r = {y_ for y_, r_ in enumerate(on_.split("\n")) if "vvv" in r_}
+    off_r = {y_ for y_, r_ in enumerate(off_.split("\n")) if "vvv" in r_}
+    return bool(on_r - off_r) and bool(off_r - on_r) and min(on_r - off_r) > max(
+        off_r - on_r)
+
+
+ph_who = ac.HUSTLERS[ph["seed"] % len(ac.HUSTLERS)][0].lower()
+for w_, h_ in ((80, 24), (100, 30), (160, 45), (300, 90), (451, 133), (60, 20)):
+    ph_n = len(ac.arcade_order(ph, w_, h_))
+    ph_on = "\n".join("".join(r_) for r_ in
+                      ac.render_arcade(ph, w_, h_, 0.0, ph_n)[0])
+    ph_off = "\n".join("".join(r_) for r_ in
+                       ac.render_arcade(ph, w_, h_, 0.0, 0)[0])
+    if h_ >= ac.CAB_H + 4 and w_ >= ac.CAB_W + 4:
+        check("the arcade's pool table past the last cabinet, %dx%d" % (w_, h_),
+              all("%s is leaning on a cue" % ph_who in t_ or "POOL TABLE" in t_
+                  for t_ in (ph_on, ph_off)))
+        check("  picked, it is pointed at; not picked, not, %dx%d" % (w_, h_),
+              ph_pointed(ph_on, ph_off) and ph_off.count("> POOL TABLE <") == 0
+              and ("leaning on a cue" in ph_on) == ("leaning on a cue" in ph_off))
 ph_rng = random.Random(7)
 ph_b = ac.pool_rack(ph_rng)
 ph_pairs = [(a_, b_) for n_, a_ in enumerate(ph_b) for b_ in ph_b[n_ + 1:]]
@@ -7639,15 +7665,6 @@ ph_z = ph_cloth(300, 90)
 ac._big_screens[0] = True
 check("big, the table grows; z puts the small one back", ph_large > 3 * ph_small
       and ph_z < ph_small * 1.2, "%d %d %d" % (ph_small, ph_large, ph_z))
-ph_x, ph_z_, ph_yaw = ph_sp
-ph_seen = 0
-for back_ in (6.0, 10.0, 14.0):
-    ph_ch, _, _ = ac.render_street(ac.View(ph_x - math.sin(ph_yaw) * back_,
-                                           ph_z_ - math.cos(ph_yaw) * back_,
-                                           ph_yaw, 160, 45), 300.0)
-    if ph["name"] in "\n".join("".join(r_) for r_ in ph_ch):
-        ph_seen += 1
-check("the hall's name is up over its door", ph_seen >= 2, str(ph_seen))
 
 # --- the aquarium ----------------------------------------------------------------------
 aq_sp = ac.find_place(x0, z0, "aquarium")

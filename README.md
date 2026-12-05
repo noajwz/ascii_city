@@ -29,8 +29,8 @@ nothing saved.
   district dark but for the cleaners' floor, the docks, the suburbs and the woods.
 - **Weather that runs itself** — rain that comes and goes, rare and violent storms, fog nights,
   snow, a blackout, and a night sky with its own character every night.
-- **Places to go into** — a casino, an arcade with six games, a bowling alley, a karaoke bar,
-  minigolf, a pool hall, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
+- **Places to go into** — a casino, an arcade with six games and a pool table, a bowling alley,
+  a karaoke bar, minigolf, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
   ramen shops, a diner, rooftop bars and more.
 - **A plane to fly** — real handling, a full cockpit, a tower that talks you down, an autopilot,
   flight plans to other airports, crosswinds, and thunderstorms out there you can fly into.
@@ -176,8 +176,8 @@ And two things outside the terminal:
   district dark but for the cleaners' floor, the docks, the suburbs and the woods.
 - **Weather that runs itself** — rain that comes and goes, rare and violent storms, fog nights,
   snow, a blackout, and a night sky with its own character every night.
-- **Places to go into** — a casino, an arcade with six games, a bowling alley, a karaoke bar,
-  minigolf, a pool hall, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
+- **Places to go into** — a casino, an arcade with six games and a pool table, a bowling alley,
+  a karaoke bar, minigolf, an aquarium, a stock exchange, a cinema, a club, a temple, a library,
   ramen shops, a diner, rooftop bars and more.
 - **A plane to fly** — real handling, a full cockpit, a tower that talks you down, an autopilot,
   flight plans to other airports, crosswinds, and thunderstorms out there you can fly into.
@@ -258,10 +258,10 @@ the city is infinite, identical every time you walk back to it, and held in no m
 - **Minigolf** behind a fence of bulbs with a windmill turning over it: nine holes from above, a
   real ball off the walls, through the sand, down the slopes and into the water, and the
   windmill's sails shutting the way through.
-- **A pool hall**, green lamps hanging over the tables in its windows and a neon cue hitting
-  the eight ball over the door. Inside, eight-ball for money against whoever is at the table:
-  sixteen real balls off the cushions and into the pockets, follow and draw, and an opponent
-  who plays down to the stake - sloppy for ten dollars, sharp for two hundred and fifty.
+- **A pool table** at the back of every arcade, past the last cabinet: eight-ball for money
+  against whoever is leaning on a cue, sixteen real balls off the cushions and into the
+  pockets, follow and draw, and an opponent who plays down to the stake - sloppy for ten
+  dollars, sharp for two hundred and fifty.
 - **An aquarium**, one great window lit blue on the street with a manta going by in it. Inside,
   a dark hall walked round in first person where the only light is the tanks: the reef, the kelp
   forest, a glass tunnel with the open sea on both sides and over your head - sharks, a manta

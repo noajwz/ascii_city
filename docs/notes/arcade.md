@@ -26,7 +26,8 @@ Inside (`render_arcade()`) is a row of cabinets, as many as the window takes (`a
 each with its game's name lit on top and a demo of it running on the screen (`cabinet_demo()`, a
 function of time alone); the arcade's name across the top in the big font, the carpet every arcade
 has, and two kids at the machines. `a`/`d` pick a cabinet (it lights and gets a `vvv` over it), `p`
-plays it, `s` walks you out. ctrl-a `g` in the checks' menu stands you in the door.
+plays it, `s` walks you out. Past the last cabinet is the pool table, on the carpet in front of
+them (see The pool table, in the arcade). ctrl-a `g` in the checks' menu stands you in the door.
 
 **The games** are `GAMES`, one class each on `ArcadeGame`'s fixed-step clock (`GAME_DT`, and no
 catching up more than half a second after a stall): `key()` takes `up`/`down`/`left`/`right`/`act`,

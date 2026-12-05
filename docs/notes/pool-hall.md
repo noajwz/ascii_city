@@ -1,22 +1,22 @@
-# The pool hall
+# The pool table, in the arcade
 
 Picked from an ideas list on 2026-12-04 ("Built the pool hall", read as "build").
 
-**Where.** One lot in `POOL_ODDS` (900), on its own hash (salt 7301; 3101 is the
-manholes'), after the minigolf course in `lot()`'s chain, on a street face, not in the
-financial or residential parts of town or a park (`b["pool"]`). Held at `POOL_H`, a storey
-and a bit, so the windows are where you look from across the road. A taxi destination
-("the pool hall"), no panel key (taxi places get none), and ctrl-a `U` for the checks (`u` is the panel's strange night, and the panel reads it first).
+**Where.** In the arcade (see The arcade), past the last cabinet: `a`/`d` go along the
+cabinets and then to the table, which sits on the carpet in front of them
+(`draw_arcade_pool()`: the wood, the cloth, a rack and the cue ball, the cue drawn back and
+`vvv` over it when it is the one picked, and "so-and-so is leaning on a cue" under it; on a
+window with no room for it, `[ POOL TABLE ]` in words). `p` takes you to it
+(`play["pool"]`), `x` back to the cabinets, `x` again out of the arcade. It is free to
+stand at; the stake is paid when a rack starts. Whoever is at it, and the racks won and lost,
+go by the arcade's seed. ctrl-a `g` stands you in an arcade for the checks.
 
-**From the street** (`draw_pool_column()`): dark brick, a band of green neon chasing under
-the roof, and along the ground floor the windows - one table either side of the door, three
-along a wall without one - each a green lamp shade hanging on its cord, its light under it,
-the cloth (`=` in green) with a ball or two on it and the legs. Laid out round the door on
-purpose: on a five-unit front, windows on a plain period put the door through the middle
-of both tables, and you only ever saw half of one. `draw_pool_front()` is POOL over the door
-(big within `ARCADE_BIG`), the name under it, and a neon cue drawing back slowly and
-hitting an eight ball, which flashes. The ball is drawn solid between its edges or the
-windows behind read through it ("(080)").
+**It was a building of its own until 2026-12-05**, the pool hall: one lot in 900, low and
+dark brick, a band of green neon, a lamp over a table in each window, POOL over the door
+and a neon cue hitting the eight ball; a taxi destination and ctrl-a `U`. The owner
+enjoyed the table but felt it did not need its own building, and asked for it in the
+arcade. The building, its street drawing and its taxi stop were taken out; the game is
+unchanged.
 
 **It is really played.** `Pool` is eight-ball by bar rules against whoever is at the table,
 on a nine-foot bed in inches (`POOL_L` x `POOL_W`, balls `POOL_R`). `step()` at `POOL_DT`
@@ -52,8 +52,9 @@ quarter of a second's hitch when they had the ball in hand.
 
 **Money**: the stake (`POOL_STAKES`, `n` goes round them) is paid when the rack starts;
 win and `payout` is twice it, which `main()` puts in the wallet. `x` gives up a rack;
-walking out on one (a taxi, the menu) gives it up too. The racks won and lost at each hall
-are kept for the session (`pool_tables`), and whoever is there says hello when you come in.
+walking out on one (a taxi, the menu) gives it up too. The racks won and lost at each
+arcade's table are kept for the session (`pool_tables`), and whoever is there says hello
+when you come up to it.
 
 **Keys.** Placing the cue ball: arrows or `wasd` an inch, `WASD` four, `p` puts it down.
 Aiming: `a`/`d` a degree, `A`/`D` 0.15 of one, `w`/`s` spin, `p` starts the power meter
