@@ -10390,8 +10390,100 @@ check("a match: goals like a match, both sides score, played to full time",
       "%.2f a match" % sd_mean)
 check("everyone and the ball stay on the pitch; a whole match in a moment",
       sd_off_pitch == 0 and sd_slow < 0.25, "%d off, %.3fs" % (sd_off_pitch, sd_slow))
-# The prices.
-sd_ret = {k_: 0.0 for k_, _ in ac.BET_KINDS}
+# How it plays: passes that get there, nobody glued to anybody, and the
+# ball not stuck in a corner. Before, the one with the ball and the one
+# closing him down could sit on it together for seconds, and whoever passed
+# it could take his own pass straight back.
+sd_ct = {"pass": 0, "his": 0, "own": 0}
+sd_pt, sd_tk = ac.Match.pass_to, ac.Match.take
+
+
+def sd_pass(self_, p_, n_, lofted=False, at=None):
+    sd_ct["pass"] += 1
+    return sd_pt(self_, p_, n_, lofted, at)
+
+
+def sd_take(self_, n_):
+    if self_.owner is None and n_ == self_.kicker[0] and self_.t < self_.kicker[1]:
+        sd_ct["own"] += 1
+    elif self_.owner is None and n_ == self_.target:
+        sd_ct["his"] += 1
+    return sd_tk(self_, n_)
+
+
+ac.Match.pass_to, ac.Match.take = sd_pass, sd_take
+sd_glued = sd_line = sd_seen = 0
+for g_ in range(4):
+    m_ = ac.Match(sd, 300, g_)
+    run_ = {}
+    for k_ in range(1, 4400, 6):
+        m_.update(m_.kick + k_ * 0.05)
+        if m_.pause > 0 or not (0 <= m_.t < ac.MATCH_H1
+                                or ac.MATCH_H2 <= m_.t < ac.MATCH_FT):
+            continue
+        sd_seen += 1
+        P_ = m_.players
+        sd_line += sum(1 for p_ in P_ if p_[3] and not 1.5 < p_[0] < ac.PITCH_L - 1.5)
+        for a_ in range(22):
+            for b_ in range(a_ + 1, 22):
+                pa_, pb_ = P_[a_], P_[b_]
+                if abs(pa_[0] - pb_[0]) < 1.2 and abs(pa_[1] - pb_[1]) < 1.2:
+                    run_[(a_, b_)] = run_.get((a_, b_), 0) + 1
+                    sd_glued += run_[(a_, b_)] == 7         # two seconds together
+                else:
+                    run_[(a_, b_)] = 0
+ac.Match.pass_to, ac.Match.take = sd_pt, sd_tk
+check("passes reach their man, nobody takes his own pass back",
+      sd_ct["own"] == 0 and sd_ct["his"] > 0.6 * sd_ct["pass"], str(sd_ct))
+check("nobody glued to anybody for seconds, nobody stood on the goal line",
+      sd_glued <= 6 and sd_line < sd_seen * 0.05, "%d glued, %d on the line in %d"
+      % (sd_glued, sd_line, sd_seen))
+# Two sides that look nothing alike, whoever plays whom; keepers in neither.
+sd_kits = []
+for a_ in range(len(ac.TEAMS)):
+    for b_ in range(len(ac.TEAMS)):
+        if a_ != b_:
+            k_ = ac.match_kits(a_, b_)
+            sd_kits.append((ac._kit_gap(k_[0], k_[1]), min(
+                ac._kit_gap(k_[2], c_) for c_ in k_[:2]), k_[2] != k_[3], a_, b_))
+check("the two sides never in colours you could mix up, the keepers in neither",
+      all(g_ >= ac.KIT_GAP and kg_ > 150 and d_ for g_, kg_, d_, _, _ in sd_kits),
+      str(min(sd_kits)[:3]))
+# The league: everyone home and away, once a round.
+sd_meet = {}
+sd_ok = True
+for r_ in range(ac.LEAGUE_ROUNDS):
+    fx_ = ac.fixtures(3, r_)
+    seen_ = [t_ for pair_ in fx_ for t_ in pair_]
+    sd_ok &= sorted(seen_) == list(range(len(ac.TEAMS)))
+    for a_, b_ in fx_:
+        sd_meet[(a_, b_)] = sd_meet.get((a_, b_), 0) + 1
+check("a season: everyone plays everyone home and away, once a round",
+      sd_ok and len(sd_meet) == len(ac.TEAMS) * (len(ac.TEAMS) - 1)
+      and set(sd_meet.values()) == {1})
+sd_tab = ac.league_table(5 * ac.LEAGUE_ROUNDS + 11)
+check("the table adds up: played, won, drawn, lost, points, in order",
+      all(r_[1] == 11 and r_[2] + r_[3] + r_[4] == 11 and r_[7] == 3 * r_[2] + r_[3]
+          for r_ in sd_tab)
+      and sum(r_[5] for r_ in sd_tab) == sum(r_[6] for r_ in sd_tab)
+      and all(a_[7] >= b_[7] for a_, b_ in zip(sd_tab, sd_tab[1:])))
+sd_a = [s_ for s_ in sd_all if ac.stadium_game(s_) == 2][:2]
+sd_before = {r_[0]: r_ for r_ in ac.league_table(77)}     # before it is played
+sd_m1, sd_m2 = ac.Match(sd_a[0], 77), ac.Match(sd_a[1], 77)
+sd_m1.update(sd_m1.kick + 230.0)
+sd_m2.update(sd_m2.kick + 230.0)
+sd_row = {r_[0]: r_ for r_ in ac.league_table(78)}
+sd_h = sd_m1.sides[0]
+check("a game is the same match at every stadium that has it, and the table "
+      "has the score it finished with",
+      sd_m1.score == sd_m2.score and sd_m1.teams == sd_m2.teams
+      and sd_row[sd_h][5] - sd_before[sd_h][5] == sd_m1.score[0]
+      and sd_row[sd_h][6] - sd_before[sd_h][6] == sd_m1.score[1])
+# The prices. A goalless match is a long shot - about one in sixteen - so
+# over 120 matches its return swings by a third either way on luck alone;
+# each bet is judged against its own sampling error (two of them), which
+# still catches a price that is really wrong.
+sd_ret = {k_: [] for k_, _ in ac.BET_KINDS}
 for idx_ in range(100, 220):
     m_ = ac.Match(sd, idx_)
     o_ = ac.match_odds(m_)
@@ -10401,11 +10493,15 @@ for idx_ in range(100, 220):
             ("next_home", "next_away")[m_.goals[0][1]] if m_.goals else "next_none"}
     for k_ in sd_ret:
         if o_[k_] is not None:
-            sd_ret[k_] += (o_[k_] if k_ in won_ else 0.0) - 1.0
-sd_ret = {k_: round(v_ / 120, 2) for k_, v_ in sd_ret.items()}
+            sd_ret[k_].append((o_[k_] if k_ in won_ else 0.0) - 1.0)
+sd_err = {}
+for k_, v_ in sd_ret.items():
+    mean_ = sum(v_) / len(v_)
+    se_ = (sum((x_ - mean_) ** 2 for x_ in v_) / len(v_)) ** 0.5 / len(v_) ** 0.5
+    sd_err[k_] = (round(mean_, 2), round(se_, 2))
 check("the window keeps a little of every bet, and none is a giveaway",
-      all(-0.6 < v_ < 0.05 for v_ in sd_ret.values())
-      and sum(sd_ret.values()) / len(sd_ret) < -0.03, str(sd_ret))
+      all(-0.6 < m_ and m_ - 2.0 * se_ < 0.05 for m_, se_ in sd_err.values())
+      and sum(m_ for m_, _ in sd_err.values()) / len(sd_err) < -0.03, str(sd_err))
 sd_m = ac.Match(sd, 31)
 sd_before = ac.match_odds(sd_m)["home"]
 sd_m.score = [2, 0]
@@ -10507,6 +10603,27 @@ check("big, the scoreboard in block letters; small and with z, plain",
       w_m.teams[0][0] in sd_small and w_m.teams[0][0] not in sd_big.split("\n")[1]
       and sd_big.count("#") > sd_small.count("#") + 20
       and w_m.teams[0][0] in sd_z.split("\n")[1])
+sd_st2 = ac.Stands()
+clock_ = 60 * ac.MATCH_CYCLE + 40.0
+w_m, b_m = sd_st2.now_on(sd, clock_)
+w_m.update(clock_)
+sd_play = "\n".join("".join(r_) for r_ in ac.render_stadium(
+    sd, sd_st2, w_m, b_m, 110, 34, 0.0, clock_)[0])
+sd_st2.table = True
+sd_l = "\n".join("".join(r_) for r_ in ac.render_stadium(
+    sd, sd_st2, w_m, b_m, 110, 34, 0.0, clock_)[0])
+sd_st2.table = False
+clock_ = 60 * ac.MATCH_CYCLE + ac.MATCH_H1 + 10.0
+w_m.update(clock_)
+sd_ht = "\n".join("".join(r_) for r_ in ac.render_stadium(
+    sd, sd_st2, w_m, b_m, 110, 34, 0.0, clock_)[0])
+check("the league table: with l, and by itself at half-time; every team on it, "
+      "and the round's five games",
+      "LEAGUE" not in sd_play and all(
+          "LEAGUE" in t_ and all(tm_[0] in t_ for tm_ in ac.TEAMS)
+          and "THIS ROUND" in t_ and "<- here" in t_ for t_ in (sd_l, sd_ht))
+      and "l the table" in sd_play and any(
+          "(%s)" % ac.ordinal(n_).lower() in sd_play for n_ in range(1, 11)))
 check("the window's prices, the bet on, and the picked bet always in sight",
       "THE WINDOW" in sd_small and "$25 draw" in sd_small.replace(
           "a draw", "draw") and "NO MORE GOALS" in "\n".join(

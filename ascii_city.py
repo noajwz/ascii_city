@@ -41631,8 +41631,8 @@ ARCADE_HUD = (" in the %s arcade  -  ad choose a game or the pool table  -  p pl
               "  -  x walks out"
               "  -  q quit ")
 GAME_HUD = " playing %s  -  %s  -  x leaves the cabinet  -  q quit "
-STADIUM_HUD = (" at %s  -  a d the bet  -  n the stake  -  p puts it on  -  k penalties"
-               "  -  x walks out  -  q quit ")
+STADIUM_HUD = (" at %s  -  a d the bet  -  n the stake  -  p puts it on  -  l the table"
+               "  -  k penalties  -  x walks out  -  q quit ")
 PENS_HUD = " penalties  -  p stops the aim, p again shoots  -  x back to your seat "
 STRIKER_HUD = (" at the strength tester at %d,%d  -  p swings the hammer  -  x walks"
                " back out  -  q quit ")
@@ -44680,12 +44680,26 @@ GAME_ODDS = 3           # one night in this many is a game night
 STADIUM_NAMES = ["THE BOWL", "HARBOUR PARK", "THE FOUNDRY", "NORTH STAND ROAD",
                  "VICTORIA GROUND", "THE CAULDRON", "RIVERSIDE", "THE DOCKYARD"]
 # The city's teams, all made up: a name, three letters for the scoreboard,
-# their colour, and how good they are this season.
-TEAMS = [("NORTH END", "NTH", "red", 1.08), ("DOCKERS", "DOC", "royal", 1.0),
-         ("OLD TOWN", "OLD", "violet", 0.94), ("RIVERSIDE", "RIV", "sky", 1.02),
-         ("ATHLETIC", "ATH", "orange", 1.12), ("NEON CITY", "NEO", "hot", 0.97),
-         ("THE FOUNDRY", "FDY", "rust", 0.92), ("HARBOUR", "HAR", "yellow", 1.05),
-         ("WANDERERS", "WAN", "rose", 0.9), ("UNITED", "UTD", "wine", 1.1)]
+# their colour, how good they are this season, and their change strip - worn
+# away from home when the two colours are near enough to mix up on the
+# pitch (match_kits()).
+TEAMS = [("NORTH END", "NTH", "red", 1.08, "white"),
+         ("DOCKERS", "DOC", "royal", 1.0, "yellow"),
+         ("OLD TOWN", "OLD", "violet", 0.94, "yellow"),
+         ("RIVERSIDE", "RIV", "sky", 1.02, "red"),
+         ("ATHLETIC", "ATH", "orange", 1.12, "royal"),
+         ("NEON CITY", "NEO", "hot", 0.97, "cyan"),
+         ("THE FOUNDRY", "FDY", "light", 0.92, "red"),
+         ("HARBOUR", "HAR", "yellow", 1.05, "royal"),
+         ("WANDERERS", "WAN", "cyan", 0.9, "red"),
+         ("UNITED", "UTD", "amber", 1.1, "royal")]
+HOME_EDGE = 1.08        # a side at home plays this much better
+KIT_GAP = 400.0         # how far apart two sides' colours must be (_kit_gap())
+KIT_SPARE = ["white", "yellow", "royal", "red", "cyan", "hot", "violet"]
+KEEPER_KITS = ["lime", "pink", "gold", "cream", "lilac", "ice"]
+LEAGUE_ROUNDS = 2 * (len(TEAMS) - 1)    # everyone home and away: a season
+LEAGUE_GAMES = len(TEAMS) // 2          # games in a round
+CATCH_UP = 120          # steps a frame for the round's other games, catching up
 # A match on the stadium's clock: the first half, half-time, the second half,
 # then the break before the next kick-off. A minute of the match is two
 # seconds.
@@ -44698,10 +44712,10 @@ BET_KINDS = [("home", "%s TO WIN"), ("draw", "A DRAW"), ("away", "%s TO WIN"),
              ("next_home", "%s NEXT GOAL"), ("next_away", "%s NEXT GOAL"),
              ("next_none", "NO MORE GOALS")]
 BET_CLOSE = 10.0        # seconds of play left when the window shuts
-GOAL_RATE = 0.0074      # goals a second of play, an even match, each side
-GOAL_SWAY = 5.0         # how much the better side's rating tilts them: fitted
-HOME_TILT = 1.07        # and playing at home, on top: fitted
-QUIET = 1.3             # a goalless spell is rarer than Poisson has it: fitted
+GOAL_RATE = 0.0067      # goals a second of play, an even match, each side
+GOAL_SWAY = 2.0         # how much the better side's rating tilts them: fitted
+HOME_TILT = 1.0         # and playing at home, on top of HOME_EDGE: fitted
+QUIET = 1.18            # a goalless spell is rarer than Poisson has it: fitted
 PEN_COST = 10           # five penalties at half-time
 PEN_PRIZES = {3: 15, 4: 40, 5: 100}
 PEN_AIM = 2.2           # how fast the aim sweeps across the goal
@@ -44834,7 +44848,7 @@ def live_match(st, clock):
     """The match on at a stadium now, played on to the clock: the one the
     view from a roof shows. The same match the stands show, by its seed."""
     idx = int(clock // MATCH_CYCLE)
-    key = (st["seed"], idx)
+    key = (idx, stadium_game(st))
     m = _live.get(key)
     if m is None:
         if len(_live) > 8:
@@ -44967,14 +44981,16 @@ def draw_stadium_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi, edge,
     if inner:
         # The terraces: a step every storey, people on them.
         y_top, y_bot = max(r_lo, roof + 1), min(r_hi, foot)
+        team = 0 if (u + i + j) % 2 < 1 else 1
+        fans = mus(match_kits(*match_card_n(st, int(match_clock(now) // MATCH_CYCLE)))[
+            team]) if on else 0
         for y in range(y_top, y_bot + 1):
             m = _mix(int(u * 4.0) + sx, y, st["seed"] + face)
             if (y - roof) % 2 == 0:
                 ch[y][sx], co[y][sx] = "_", CONCRETE
             elif on and m % 5:
-                team = 0 if (u + i + j) % 2 < 1 else 1
                 ch[y][sx] = "o" if int(now * 3 + m) % 7 else "^"
-                co[y][sx] = mus(TEAMS[(st["seed"] + team) % len(TEAMS)][2])
+                co[y][sx] = fans
             else:
                 ch[y][sx], co[y][sx] = ".", HAZE
         return roof, None, foot, None, ()
@@ -45044,7 +45060,7 @@ def draw_stadium_lights(ch, co, v, walls, st, now, wet):
         for p in m.players:
             wx, wz = pitch_world(st, p[0], p[1])
             put_point(ch, co, v, walls, wx, STADIUM_PITCH_H + 0.4, wz, "o",
-                      mus("lime") if p[3] == 0 else mus(m.teams[p[2]][2]))
+                      mus(m.kit[p[2] + (2 if p[3] == 0 else 0)]))
         wx, wz = pitch_world(st, m.ball[0], m.ball[1])
         put_point(ch, co, v, walls, wx, STADIUM_PITCH_H + 0.4, wz, "*", FLASH)
     if on:
@@ -45096,18 +45112,15 @@ FORMATION = [(3.0, 34.0), (18.0, 10.0), (16.0, 26.0), (16.0, 42.0), (18.0, 58.0)
              (46.0, 26.0), (46.0, 42.0)]
 
 
-_match_cards = {}
+def match_card_n(st, idx):
+    """Who is playing match idx at the stadium: (home, away) as numbers in
+    TEAMS."""
+    return fixtures(*divmod(idx, LEAGUE_ROUNDS))[stadium_game(st)]
 
 
 def match_card(st, idx):
     """Who is playing match idx at the stadium: (home, away), from TEAMS."""
-    key = (st["seed"], idx)
-    got = _match_cards.get(key)
-    if got is None:
-        if len(_match_cards) > 64:
-            _match_cards.clear()
-        got = _match_cards[key] = tuple(Match(st, idx).teams)
-    return got
+    return tuple(TEAMS[n] for n in match_card_n(st, idx))
 
 
 def match_minute(t):
@@ -45125,56 +45138,254 @@ def play_left(t):
     return left + max(0.0, MATCH_FT - max(t, MATCH_H2))
 
 
-class Match:
-    """One match at one stadium, number idx on its clock: the same match
-    every time it is made."""
+# --- the league -----------------------------------------------------------------
+# The ten teams play each other home and away, a round every MATCH_CYCLE on
+# the stadiums' clock, the same round all over town: every stadium has one of
+# the round's five games (stadium_game()), and a game is the same match at
+# every stadium that has it. Nothing is kept, so the rounds gone by this
+# season come from goal_rates() and the game's own seed (quick_result()) -
+# except the ones really played while you were about (_league_results).
+_fixtures = {}
+_league_results = {}    # (season, round, game): the score, played out here
+_quick_results = {}
 
-    def __init__(self, st, idx):
+
+def fixtures(season, rnd):
+    """The round's games, (home, away) as numbers in TEAMS: the circle
+    method, the teams drawn in a new order each season, and the second half
+    of the season the first turned round."""
+    key = (season, rnd)
+    got = _fixtures.get(key)
+    if got is not None:
+        return got
+    if len(_fixtures) > 256:
+        _fixtures.clear()
+    order = list(range(len(TEAMS)))
+    random.Random(_mix(season, 0, 4441)).shuffle(order)
+    n, r = len(order), rnd % (len(TEAMS) - 1)
+    rest = order[1:]
+    ring = [order[0]] + rest[len(rest) - r:] + rest[:len(rest) - r]
+    got = []
+    for i in range(n // 2):
+        a, b = ring[i], ring[n - 1 - i]
+        if (r + i) % 2:
+            a, b = b, a
+        got.append((b, a) if rnd >= len(TEAMS) - 1 else (a, b))
+    _fixtures[key] = got
+    return got
+
+
+def stadium_game(st):
+    """Which of each round's games this stadium has."""
+    return _mix(st["seed"], 0, 3331) % LEAGUE_GAMES
+
+
+def _kit_rgb(name):
+    n = MUS_256.get(name, 245)
+    if n >= 232:
+        v = 8 + (n - 232) * 10
+        return v, v, v
+    n -= 16
+    lv = (0, 95, 135, 175, 215, 255)
+    return lv[n // 36], lv[n // 6 % 6], lv[n % 6]
+
+
+def _kit_gap(a, b):
+    """How different two colours look: weighted for the eye ("redmean")."""
+    r1, g1, b1 = _kit_rgb(a)
+    r2, g2, b2 = _kit_rgb(b)
+    rm = (r1 + r2) * 0.5
+    return math.sqrt((2.0 + rm / 256.0) * (r1 - r2) ** 2 + 4.0 * (g1 - g2) ** 2
+                     + (2.0 + (255.0 - rm) / 256.0) * (b1 - b2) ** 2)
+
+
+_kits = {}
+
+
+def match_kits(a, b):
+    """[home, away, home keeper, away keeper]: the home side in its colours,
+    the away side in theirs unless the two are near - pink against hot pink -
+    and then in their change strip, or a spare one, whichever is furthest
+    from the home side's. The keepers in something neither side wears."""
+    got = _kits.get((a, b))
+    if got is not None:
+        return got
+    home = TEAMS[a][2]
+    away = TEAMS[b][2]
+    if _kit_gap(home, away) < KIT_GAP:
+        away = max((TEAMS[b][2], TEAMS[b][4]), key=lambda c: _kit_gap(home, c))
+        if _kit_gap(home, away) < KIT_GAP:
+            away = max(KIT_SPARE, key=lambda c: _kit_gap(home, c))
+    keepers = []
+    for _ in (0, 1):
+        keepers.append(max((c for c in KEEPER_KITS if c not in keepers),
+                           key=lambda c: min(_kit_gap(c, home), _kit_gap(c, away))))
+    got = _kits[(a, b)] = [home, away] + keepers
+    return got
+
+
+def goal_rates(rating, left):
+    """The goals each side can expect in `left` seconds of play: the Poisson
+    means the window prices from, fitted to the matches."""
+    r = rating[0] / rating[1]
+    norm = (r ** GOAL_SWAY + r ** -GOAL_SWAY) * 0.5
+    return (GOAL_RATE * left * r ** GOAL_SWAY / norm * HOME_TILT,
+            GOAL_RATE * left * r ** -GOAL_SWAY / norm / HOME_TILT)
+
+
+def _poisson(rng, lam):
+    n, p, lim = 0, rng.random(), math.exp(-lam)
+    while p > lim:
+        n += 1
+        p *= rng.random()
+    return n
+
+
+def quick_result(season, rnd, game):
+    """A game of the season not played out here: its score drawn from what
+    the window would have priced it at, on its own seed."""
+    key = (season, rnd, game)
+    got = _quick_results.get(key)
+    if got is None:
+        if len(_quick_results) > 2000:
+            _quick_results.clear()
+        a, b = fixtures(season, rnd)[game]
+        rng = random.Random(_mix(season * 64 + rnd, game, 5501))
+        lh, la = goal_rates((TEAMS[a][3] * HOME_EDGE, TEAMS[b][3]), MATCH_FT - MATCH_H2
+                            + MATCH_H1)
+        got = _quick_results[key] = (_poisson(rng, lh), _poisson(rng, la))
+    return got
+
+
+def league_table(idx, live=()):
+    """The table before match slot idx's round, with that round's games done
+    by now added, and `live` (the Matches of the round being watched) for
+    their scores: [team, played, won, drawn, lost, for, against, points,
+    form] by points, goal difference, goals."""
+    season, rnd = divmod(idx, LEAGUE_ROUNDS)
+    rows = {n: [n, 0, 0, 0, 0, 0, 0, 0, []] for n in range(len(TEAMS))}
+    done = {m.game: tuple(m.score) for m in live if m.done()}
+    for r in range(rnd + 1):
+        for g, (a, b) in enumerate(fixtures(season, r)):
+            score = (_league_results.get((season, r, g)) if r < rnd
+                     else _league_results.get((season, r, g), done.get(g)))
+            if score is None:
+                if r == rnd:
+                    continue
+                score = quick_result(season, r, g)
+            for side, n in ((0, a), (1, b)):
+                row = rows[n]
+                us, them = score[side], score[1 - side]
+                row[1] += 1
+                row[5] += us
+                row[6] += them
+                k = 2 if us > them else 3 if us == them else 4
+                row[k] += 1
+                row[7] += 3 if us > them else 1 if us == them else 0
+                row[8].append("WDL"[k - 2])
+    return sorted(rows.values(), key=lambda r_: (-r_[7], -(r_[5] - r_[6]), -r_[5],
+                                                  TEAMS[r_[0]][0]))
+
+
+def ordinal(n):
+    return "%d%s" % (n, "TH" if 10 <= n % 100 < 20 else
+                     {1: "ST", 2: "ND", 3: "RD"}.get(n % 10, "TH"))
+
+
+# --- the match ----------------------------------------------------------------
+# How the players move. Each side keeps a shape - a 4-4-2 that slides up and
+# down the pitch with the ball, longer when it has the ball and tighter when
+# it hasn't, its forwards held onside - worked out every PLAN_DT with
+# teammates pushed apart so they never bunch. Round the ball: the nearest of
+# the other side stands off the one on it on the goal side, a second covers
+# near goal, and a tackle settles it one way or the other - won, knocked
+# loose, or missed - and whoever lost it is left a moment behind
+# (TACKLE_STUN). Before that the two of them could sit on the ball together
+# for seconds.
+PLAN_DT = 0.3
+TACKLE_STUN = 1.0
+SHAPE_GAP = 7.0         # metres teammates keep between them
+MARK_GAP = 2.5          # and a man of the other side
+SHOOT_FROM = 32.0       # metres out: anything nearer, he might have a go
+THROUGH = 10.0          # a through ball: this far in front of him
+KEEPER_SAVES = 0.55     # what is in the keeper's reach at the line, he saves
+PLAY_SPEED = 1.4        # the play a little quicker than life: ninety minutes
+                        # go in three, and a match wants its goals
+
+
+def _rel(x, team):
+    """x as metres from the team's own goal line."""
+    return x if team == 0 else PITCH_L - x
+
+
+def roll_speed(d, a):
+    """How hard to hit a ball to have it roll d metres and stop: the ball
+    slows by a * v + 4 a second, a smaller in the air (see Match.step)."""
+    lo, hi = 2.0, 45.0
+    for _ in range(18):
+        v = (lo + hi) * 0.5
+        if v / a - 4.0 / (a * a) * math.log(1.0 + a * v / 4.0) < d:
+            lo = v
+        else:
+            hi = v
+    return lo
+
+
+def _seg_gap(px, py, ax, ay, bx, by):
+    """How far (px, py) is from the line from a to b."""
+    dx, dy = bx - ax, by - ay
+    d2 = dx * dx + dy * dy
+    f = 0.0 if d2 < 1e-9 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / d2))
+    return math.hypot(px - ax - dx * f, py - ay - dy * f)
+
+
+class Match:
+    """One match in the league, match slot idx, game `game` of that round
+    (by default the one stadium st has): the same match every time it is
+    made, at every stadium that has it."""
+
+    def __init__(self, st, idx, game=None):
         self.idx = idx
-        self.seed = _mix(st["seed"], idx, 9103)
+        self.game = stadium_game(st) if game is None else game
+        self.season, self.round = divmod(idx, LEAGUE_ROUNDS)
+        a, b = fixtures(self.season, self.round)[self.game]
+        self.sides = (a, b)
+        self.seed = _mix(self.season * 64 + self.round, self.game, 9103)
         self.rng = random.Random(self.seed)
-        a = self.rng.randrange(len(TEAMS))
-        b = (a + 1 + self.rng.randrange(len(TEAMS) - 1)) % len(TEAMS)
         self.teams = [TEAMS[a], TEAMS[b]]
-        self.rating = [TEAMS[a][3] * 1.04, TEAMS[b][3]]      # home: a little more
+        self.kit = match_kits(a, b)
+        self.rating = [TEAMS[a][3] * HOME_EDGE, TEAMS[b][3]]  # home: a little more
         self.kick = idx * MATCH_CYCLE
         self.t = -1.0
         self.score = [0, 0]
         self.goals = []         # (minute, team)
         self.banner, self.banner_t = "", -99.0
-        self.players = []
+        self.players = []       # [x, y, team, place in the formation, lost it until]
         for team in (0, 1):
             for n, (fx, fy) in enumerate(FORMATION):
                 x = fx if team == 0 else PITCH_L - fx
-                self.players.append([x, fy, team, n])
+                self.players.append([x, fy, team, n, -9.0])
+        self.goto = [[p[0], p[1]] for p in self.players]
+        self.pace = [0.7] * 22
+        self.roles = {}         # n: "chase" / "press" / "cover", round the ball
+        self.plan_in = 0.0
         self.owner = None
         self.ball = [PITCH_L * 0.5, PITCH_W * 0.5, 0.0, 0.0]
         self.last = 0           # which team touched it last
         self.think = 0.0
         self.since = 0.0        # how long the owner has had it
         self.pause = 0.0
-        self.restart = None     # (team, until): only theirs may pick it up
+        self.pending = 0
+        self.restart = None     # (team, until, kind): only theirs may pick it up
         self.target = None      # whoever a pass is for
         self.shot = False       # the ball is a shot on its way at goal
+        self.lofted = None      # a ball in the air, over heads, to land here
+        self.kicker = (-1, 0.0)  # who last kicked it, and till when he can't again
+        self.facing = (1.0, 0.0)
         self.kickoff(0)
 
     def done(self):
         return self.t >= MATCH_FT - MATCH_DT * 0.5
-
-    def home(self, p):
-        """Where a player belongs, with the ball where it is."""
-        fx, fy = FORMATION[p[3]]
-        dirn = 1.0 if p[2] == 0 else -1.0
-        x = fx if p[2] == 0 else PITCH_L - fx
-        if p[3] == 0:
-            y = PITCH_W * 0.5 + max(-3.0, min(3.0,
-                                              (self.ball[1] - PITCH_W * 0.5) * 0.15))
-            return x, y
-        x += (self.ball[0] - PITCH_L * 0.5) * 0.55
-        if self.owner is not None and self.players[self.owner][2] == p[2]:
-            x += dirn * 8.0
-        y = fy + (self.ball[1] - PITCH_W * 0.5) * 0.25
-        return (max(2.0, min(PITCH_L - 2.0, x)), max(1.5, min(PITCH_W - 1.5, y)))
 
     def kickoff(self, team):
         """Everyone back to their places, the ball on the spot, and team's
@@ -45184,16 +45395,26 @@ class Match:
             fx, fy = FORMATION[p[3]]
             p[0] = fx if p[2] == 0 else PITCH_L - fx
             p[1] = fy
+            p[4] = -9.0
         self.owner = team * 11 + 9
         st_ = self.players[self.owner]
         st_[0], st_[1] = PITCH_L * 0.5 - (1.0 if team == 0 else -1.0), PITCH_W * 0.5
         self.last, self.since, self.think = team, 0.0, 0.6
-        self.target = self.restart = None
+        self.target = self.restart = self.lofted = None
+        self.shot = False
+        self.plan_in = 0.0
+        self.facing = (1.0 if team == 0 else -1.0, 0.0)
 
-    def update(self, clock):
-        """Play it on to the stadium's clock."""
+    def update(self, clock, budget=None):
+        """Play it on to the stadium's clock - or, with a budget, that many
+        steps of the way, the rest next time: a match caught up from its
+        kick-off is a tenth of a second."""
         goal = min(clock - self.kick, MATCH_FT) + 1e-6    # steps add up a hair short
         while self.t + MATCH_DT <= goal:
+            if budget is not None:
+                if budget <= 0:
+                    break
+                budget -= 1
             was = self.t
             self.t += MATCH_DT
             if was < MATCH_H1 <= self.t:
@@ -45203,7 +45424,9 @@ class Match:
             elif was < MATCH_FT <= self.t:
                 self.banner, self.banner_t = "FULL TIME", self.t
             if 0.0 <= self.t < MATCH_H1 or MATCH_H2 <= self.t < MATCH_FT:
-                self.step(MATCH_DT)
+                self.step(MATCH_DT * PLAY_SPEED)
+        if self.done():
+            _league_results[(self.season, self.round, self.game)] = tuple(self.score)
 
     def move(self, p, tx, ty, speed, dt):
         dx, dy = tx - p[0], ty - p[1]
@@ -45217,13 +45440,142 @@ class Match:
     def speed(self, p):
         return (5.0 if p[3] == 0 else 6.6) * (1.0 + (self.rating[p[2]] - 1.0) * 0.3)
 
+    def down(self, n, secs):
+        """Player n beaten, or the ball lost: a moment before he is back in it."""
+        self.players[n][4] = self.t + secs
+
+    def is_down(self, n):
+        return self.t < self.players[n][4]
+
+    # -- where everyone goes ------------------------------------------------------
+    def plan(self):
+        """Every player's place in his side's shape, and who goes to the
+        ball: worked out every PLAN_DT."""
+        P, ball = self.players, self.ball
+        pos = P[self.owner][2] if self.owner is not None else self.last
+        bxs = (ball[0], PITCH_L - ball[0])
+        # Onside: no nearer the goal than the other side's last but one.
+        onside = []
+        for team in (0, 1):
+            rs = sorted((_rel(q[0], team) for q in P if q[2] != team), reverse=True)
+            onside.append(max(rs[1], bxs[team], PITCH_L * 0.5) - 0.8)
+        corner = (self.restart is not None and self.restart[2] == "corner"
+                  and self.t < self.restart[1] + 2.0)
+        by = ball[1] - PITCH_W * 0.5
+        for n, p in enumerate(P):
+            team, slot = p[2], p[3]
+            fx, fy = FORMATION[slot]
+            br = bxs[team]
+            if slot == 0:
+                rx = 1.2 + min(4.0, br * 0.05)
+                y = PITCH_W * 0.5 + max(-2.8, min(2.8, by * (0.25 if br < 30 else 0.1)))
+            else:
+                if team == pos:
+                    rx = max(14.0, min(66.0, br - 18.0)) + (fx - 17.0) * 1.1
+                    y = PITCH_W * 0.5 + (fy - PITCH_W * 0.5) * 1.1 + by * 0.3
+                else:
+                    rx = max(7.0, min(42.0, br - 20.0)) + (fx - 17.0) * 0.8
+                    y = PITCH_W * 0.5 + (fy - PITCH_W * 0.5) * 0.75 + by * 0.45
+                rx = min(rx, onside[team])
+                if corner and team == self.restart[0] and slot >= 3:
+                    rx = PITCH_L - 7.0 - (slot % 3) * 3.5
+                    y = PITCH_W * 0.5 + (slot - 6.5) * 2.6
+                y += 1.6 * math.sin(self.t * 0.35 + n * 1.7)    # nobody stands still
+            rx = max(0.8, min(PITCH_L - 3.0, rx))
+            g = self.goto[n]
+            g[0], g[1] = (rx if team == 0 else PITCH_L - rx), max(1.5, min(
+                PITCH_W - 1.5, y))
+            self.pace[n] = 0.72
+        # Teammates pushed apart, so a side never bunches into one cell.
+        for team in (0, 1):
+            for a in range(team * 11 + 1, team * 11 + 11):
+                ga = self.goto[a]
+                for b in range(a + 1, team * 11 + 11):
+                    gb = self.goto[b]
+                    dx, dy = gb[0] - ga[0], gb[1] - ga[1]
+                    d = math.hypot(dx, dy)
+                    if d < SHAPE_GAP:
+                        push = (SHAPE_GAP - d) * 0.5 / max(d, 0.1)
+                        if d < 0.1:
+                            dx, dy = 0.0, 1.0
+                        ga[0] -= dx * push
+                        ga[1] -= dy * push
+                        gb[0] += dx * push
+                        gb[1] += dy * push
+        # And clear of the other side's places: two never on one spot.
+        for a in range(1, 11):
+            ga = self.goto[a]
+            for b in range(12, 22):
+                gb = self.goto[b]
+                dx, dy = gb[0] - ga[0], gb[1] - ga[1]
+                if abs(dx) < MARK_GAP and abs(dy) < MARK_GAP:
+                    d = math.hypot(dx, dy)
+                    if d < MARK_GAP:
+                        if d < 0.1:
+                            dx, dy, d = 0.0, 1.0, 1.0
+                        push = (MARK_GAP - d) * 0.5 / d
+                        ga[0] -= dx * push
+                        ga[1] -= dy * push
+                        gb[0] += dx * push
+                        gb[1] += dy * push
+        # Running alongside one of theirs, on top of him: step off his line.
+        for a in range(1, 11):
+            pa = P[a]
+            for b in range(12, 22):
+                pb = P[b]
+                if abs(pb[0] - pa[0]) < 1.6 and abs(pb[1] - pa[1]) < 1.6:
+                    side = 1.0 if pa[1] < pb[1] else -1.0
+                    if not (4.0 < pa[1] - side * 3.0 < PITCH_W - 4.0):
+                        side = -side
+                    self.goto[a][1] -= side * 3.0
+                    self.goto[b][1] += side * 3.0
+        # Round the ball.
+        self.roles = {}
+        if self.owner is not None:
+            c = P[self.owner]
+            if c[3] == 0 and self.since < 6.0:
+                return                  # in the keeper's hands: nobody goes near
+            other = 1 - c[2]
+            near = sorted((math.hypot(q[0] - c[0], q[1] - c[1]), m_)
+                          for m_ in range(other * 11 + 1, other * 11 + 11)
+                          for q in (P[m_],) if not self.is_down(m_))
+            if near:
+                self.roles[near[0][1]] = "press"
+            if len(near) > 1 and _rel(c[0], other) < 35.0:
+                self.roles[near[1][1]] = "cover"
+            return
+        # A loose ball: the nearest of each side, the one it is meant for first.
+        ahead = (ball[0] + ball[2] * 0.4, ball[1] + ball[3] * 0.4)
+        if self.lofted is not None:
+            ahead = self.lofted
+        for team in (0, 1):
+            if (self.restart is not None and self.restart[0] != team
+                    and self.t < self.restart[1]):
+                continue
+            best = None
+            for m_ in range(team * 11, team * 11 + 11):
+                q = P[m_]
+                if self.is_down(m_):
+                    continue
+                if q[3] == 0 and not (_rel(ahead[0], team) < 16.5
+                                      and abs(ahead[1] - PITCH_W * 0.5) < 20.0):
+                    continue
+                d = math.hypot(q[0] - ahead[0], q[1] - ahead[1])
+                if self.target == m_:
+                    d -= 6.0
+                if best is None or d < best[0]:
+                    best = (d, m_)
+            if best is not None:
+                self.roles[best[1]] = "chase"
+
     def step(self, dt):
-        rng = self.rng
+        P = self.players
         if self.pause > 0.0:
             self.pause -= dt
-            for p in self.players:
-                hx, hy = self.home(p)
-                self.move(p, hx, hy, self.speed(p), dt)
+            for p in P:
+                fx, fy = FORMATION[p[3]]
+                self.move(p, fx if p[2] == 0 else PITCH_L - fx, fy, self.speed(p) * 0.6,
+                          dt)
             if self.pause <= 0.0 and self.owner is None:
                 self.kickoff(self.pending)
             return
@@ -45234,174 +45586,343 @@ class Match:
             ball[0] += ball[2] * dt
             ball[1] += ball[3] * dt
             sp = math.hypot(ball[2], ball[3])
-            drag = (0.3 if self.shot else 0.9) + 4.0 / max(sp, 1.0)
+            drag = (0.3 if self.shot or self.lofted else 0.9) + 4.0 / max(sp, 1.0)
             slow = max(0.0, 1.0 - drag * dt)
             ball[2] *= slow
             ball[3] *= slow
+            if self.lofted is not None and (
+                    sp < 3.0 or math.hypot(ball[0] - self.lofted[0],
+                                           ball[1] - self.lofted[1]) < 2.5):
+                self.lofted = None      # down
             if self.out_of_play():
                 return
-        # Everyone else: the nearest of each side goes for a loose ball, the
-        # one a pass is meant for goes to meet it, the rest keep their shape.
-        chase = set()
-        if self.owner is None:
-            ahead = (ball[0] + ball[2] * 0.4, ball[1] + ball[3] * 0.4)
-            for team in (0, 1):
-                best = None
-                for n in range(team * 11, team * 11 + 11):
-                    p = self.players[n]
-                    if p[3] == 0 and abs(p[0] - (0.0 if team == 0 else PITCH_L)) + abs(
-                            p[1] - PITCH_W * 0.5) > 16.0:
-                        continue
-                    d = math.hypot(p[0] - ahead[0], p[1] - ahead[1])
-                    if self.target == n:
-                        d -= 6.0
-                    if best is None or d < best[0]:
-                        best = (d, n)
-                if best is not None:
-                    chase.add(best[1])
-        else:
-            # The nearest of the other side closes him down - two of them,
-            # near their own goal.
-            own = self.players[self.owner][2]
-            near = sorted((math.hypot(p[0] - ball[0], p[1] - ball[1]), n)
-                          for n in range((1 - own) * 11 + 1, (1 - own) * 11 + 11)
-                          for p in (self.players[n],))
-            danger = abs(ball[0] - (0.0 if own == 1 else PITCH_L)) < 30.0
-            chase.update(n for _, n in near[:2 if danger else 1])
-        for n, p in enumerate(self.players):
+        self.plan_in -= dt
+        if self.plan_in <= 0.0:
+            self.plan()
+            self.plan_in = PLAN_DT
+        c = P[self.owner] if self.owner is not None else None
+        for n, p in enumerate(P):
             if n == self.owner:
                 continue
-            if n in chase:
-                # Closing down the one on the ball at a jog; a loose ball, flat out.
-                self.move(p, ball[0], ball[1],
-                          self.speed(p) * (0.72 if self.owner is not None else 1.0), dt)
+            role = self.roles.get(n)
+            sp = self.speed(p)
+            if self.is_down(n):
+                tx, ty, sp = p[0], p[1], 0.0
+            elif role == "chase":
+                if self.lofted is not None:
+                    tx, ty = self.lofted
+                else:
+                    tx, ty = ball[0] + ball[2] * 0.3, ball[1] + ball[3] * 0.3
+            elif role in ("press", "cover") and c is not None:
+                # On the goal side of him: closer for the one pressing.
+                gx = 0.0 if p[2] == 0 else PITCH_L
+                dx, dy = gx - c[0], PITCH_W * 0.5 - c[1]
+                d = max(0.1, math.hypot(dx, dy))
+                off = 2.2 if role == "press" else min(7.0, d * 0.4)
+                tx, ty = c[0] + dx / d * off, c[1] + dy / d * off
+                sp *= 0.9 if role == "press" else 0.8
             else:
-                hx, hy = self.home(p)
-                self.move(p, hx, hy, self.speed(p) * 0.8, dt)
+                tx, ty = self.goto[n]
+                sp *= self.pace[n]
+            if sp > 0.0:
+                self.move(p, tx, ty, sp, dt)
         if self.owner is None:
-            self.pick_up(dt)
+            self.pick_up()
         else:
             self.tackles(dt)
 
+    # -- on the ball --------------------------------------------------------------
     def carry(self, dt):
-        """The one with the ball runs at the goal and every so often decides:
-        shoot, pass, or keep going."""
+        """The one with the ball runs at the goal, round whoever is in the
+        way, and every so often decides: shoot, pass, cross, or keep going."""
         rng = self.rng
-        p = self.players[self.owner]
+        P = self.players
+        p = P[self.owner]
         team = p[2]
         dirn = 1.0 if team == 0 else -1.0
         gx = PITCH_L if team == 0 else 0.0
         self.since += dt
+        ball = self.ball
+        ball[2] = ball[3] = 0.0
         if p[3] == 0:
-            if self.since > 0.8:
-                self.pass_on(p)
-            else:
-                self.ball[0], self.ball[1] = p[0] + dirn * 0.8, p[1]
+            # In his hands: a second or so, then it goes out to someone.
+            ball[0], ball[1] = p[0] + dirn * 0.6, p[1]
+            if self.since > 1.2:
+                self.distribute(p)
             return
-        wob = 10.0 * math.sin(self.t * 0.7 + self.owner)
-        self.move(p, gx, PITCH_W * 0.5 + wob, self.speed(p) * 0.75, dt)
-        self.ball[0], self.ball[1] = p[0] + dirn * 0.7, p[1]
-        self.ball[2] = self.ball[3] = 0.0
+        if self.restart is not None:
+            if self.t < self.restart[1]:
+                # Over the ball for the restart, waiting for them to get in place.
+                ball[0], ball[1] = p[0], p[1]
+                return
+            self.restart = None
+        rel = _rel(p[0], team)
+        tx = gx - dirn * 6.0
+        ty = PITCH_W * 0.5 + 9.0 * math.sin(self.t * 0.5 + self.owner)
+        if rel > PITCH_L - 20.0 and abs(p[1] - PITCH_W * 0.5) > 12.0:
+            ty = PITCH_W * 0.5 + (8.0 if p[1] > PITCH_W * 0.5 else -8.0)
+        # Round the nearest in front of him.
+        block = None
+        for m_ in range((1 - team) * 11, (1 - team) * 11 + 11):
+            q = P[m_]
+            ahead = (q[0] - p[0]) * dirn
+            side = q[1] - p[1]
+            if 0.0 < ahead < 7.0 and abs(side) < 4.0 and (
+                    block is None or ahead < block[0]):
+                block = (ahead, side)
+        if block is not None:
+            away = -1.0 if block[1] > 0 else 1.0
+            if not (3.0 < p[1] + away * 6.0 < PITCH_W - 3.0):
+                away = -away
+            tx, ty = p[0] + dirn * 4.0, p[1] + away * 6.0
+        ox, oy = p[0], p[1]
+        self.move(p, tx, ty, self.speed(p) * 0.8, dt)
+        p[0] = max(0.8, min(PITCH_L - 0.8, p[0]))
+        p[1] = max(0.8, min(PITCH_W - 0.8, p[1]))
+        mx, my = p[0] - ox, p[1] - oy
+        md = math.hypot(mx, my)
+        if md > 1e-6:
+            self.facing = (mx / md, my / md)
+        ball[0] = p[0] + self.facing[0] * 0.7
+        ball[1] = p[1] + self.facing[1] * 0.7
         self.think -= dt
         if self.think > 0.0:
             return
-        self.think = rng.uniform(0.3, 0.75)
+        near = min(math.hypot(q[0] - p[0], q[1] - p[1])
+                   for q in P[(1 - team) * 11:(1 - team) * 11 + 11])
+        press = near < 3.0
+        self.think = rng.uniform(0.15, 0.35) if press else rng.uniform(0.35, 0.8)
         d_goal = math.hypot(gx - p[0], PITCH_W * 0.5 - p[1])
-        press = any(q[2] != team and math.hypot(q[0] - p[0], q[1] - p[1]) < 4.0
-                    for q in self.players)
-        if press:
-            self.think = rng.uniform(0.15, 0.35)
-        if d_goal < 25.0 and rng.random() < (0.45 + (25.0 - d_goal) / 25.0 * 0.4) * (
-                0.45 if press else 1.0):
+        wide = abs(p[1] - PITCH_W * 0.5)
+        byline = rel > PITCH_L - 14.0 and wide > 10.0
+        if d_goal < SHOOT_FROM and not byline:
+            go = (0.85 if d_goal < 22.0 else 0.6) * (0.8 if press else 1.0)
+            if wide > d_goal * 0.75:
+                go *= 0.25              # too tight an angle
+            if rng.random() < go:
+                self.shoot(p, d_goal)
+                return
+        if byline:
+            if self.cross(p) or self.pass_on(p, 0.0):
+                return
             self.shoot(p, d_goal)
-        elif rng.random() < (0.6 if press else 0.3):
-            self.pass_on(p)
+            return
+        keep = (10.0 + min(15.0, near) * 0.5) if not press else 2.0
+        if rel < 25.0 and press:
+            keep = -4.0
+        score = self.best_pass(p, 45.0)
+        if score is not None and score[0] > keep + rng.uniform(-2.0, 2.0):
+            self.pass_to(p, score[1], at=score[2:])
+        elif press and rel < 25.0:
+            self.clear(p)
+
+    def best_pass(self, p, reach):
+        """(how good, who, where to) the best pass on, or None: forward, to
+        someone free, along a line nobody of theirs is on - or, for one
+        going forward with nobody between him and goal, into the space in
+        front of him to run onto (a through ball)."""
+        rng = self.rng
+        P = self.players
+        team = p[2]
+        dirn = 1.0 if team == 0 else -1.0
+        them = P[(1 - team) * 11:(1 - team) * 11 + 11]
+        best = None
+        for n in range(team * 11 + 1, team * 11 + 11):
+            q = P[n]
+            if q is p:
+                continue
+            spots = [(q[0], q[1], 0.0)]
+            if q[3] >= 5 and dirn * (q[0] - p[0]) > 0.0:
+                ahead = min(_rel(q[0], team) + THROUGH, PITCH_L - 7.0)
+                spots.append((ahead if team == 0 else PITCH_L - ahead,
+                              q[1] + (PITCH_W * 0.5 - q[1]) * 0.3, 3.0))
+            for tx, ty, bonus in spots:
+                d = math.hypot(tx - p[0], ty - p[1])
+                if d < 5.0 or d > reach:
+                    continue
+                lane = free = 99.0
+                for o in them:
+                    lane = min(lane, _seg_gap(o[0], o[1], p[0], p[1], tx, ty))
+                    free = min(free, math.hypot(o[0] - tx, o[1] - ty))
+                if bonus and free < math.hypot(q[0] - tx, q[1] - ty) + 1.0:
+                    continue            # one of theirs would get there first
+                gain = dirn * (tx - p[0])
+                score = (gain * (0.5 if gain > 0.0 else 0.8) + min(free, 10.0) * 0.6
+                         + min(lane, 5.0) * 1.2 - d * 0.06 + bonus
+                         + rng.uniform(0.0, 3.0))
+                if lane < 2.0:
+                    score -= 12.0
+                if _rel(tx, team) > PITCH_L - 18.0 and abs(ty - PITCH_W * 0.5) < 20.0:
+                    score += 3.0
+                if best is None or score > best[0]:
+                    best = (score, n, tx, ty)
+        return best
 
     def boot(self, p, tx, ty, speed):
         self.shot = False
+        self.lofted = None
         d = max(0.1, math.hypot(tx - p[0], ty - p[1]))
         self.ball[0], self.ball[1] = p[0], p[1]
         self.ball[2] = (tx - p[0]) / d * speed
         self.ball[3] = (ty - p[1]) / d * speed
         self.last = p[2]
+        self.kicker = (p[2] * 11 + p[3], self.t + 0.5)  # not his own pass back
         self.owner = None
         self.since = 0.0
+        self.restart = None
+        self.plan_in = 0.0
 
     def shoot(self, p, d_goal):
         rng = self.rng
         gx = PITCH_L if p[2] == 0 else 0.0
-        aim = PITCH_W * 0.5 + rng.uniform(-3.3, 3.3)
-        aim += rng.gauss(0.0, (0.5 + d_goal * 0.07) / self.rating[p[2]])
+        aim = PITCH_W * 0.5 + rng.uniform(-3.1, 3.1)
+        aim += rng.gauss(0.0, (0.4 + d_goal * 0.06) / self.rating[p[2]])
         self.target = None
         self.boot(p, gx + (2.0 if p[2] == 0 else -2.0), aim, 26.0)
         self.shot = True
 
-    def pass_on(self, p):
-        rng = self.rng
+    def pass_to(self, p, n, lofted=False, at=None):
+        q = self.players[n]
+        ax, ay = at if at is not None else (q[0], q[1])
+        d = math.hypot(ax - p[0], ay - p[1])
+        err = self.rng.gauss(0.0, 0.06 / self.rating[p[2]])
+        ang = math.atan2(ay - p[1], ax - p[0]) + err
+        tx, ty = p[0] + math.cos(ang) * d, p[1] + math.sin(ang) * d
+        lofted = lofted or d > 28.0
+        # Hit to get there and a little past, on the ground or in the air.
+        sp = roll_speed(d + 3.0, 0.3 if lofted else 0.9)
+        self.boot(p, tx, ty, sp)
+        self.target = n
+        if lofted:
+            self.lofted = (tx, ty)
+
+    def pass_on(self, p, keep):
+        got = self.best_pass(p, 45.0)
+        if got is None or got[0] < keep:
+            return False
+        self.pass_to(p, got[1], at=got[2:])
+        return True
+
+    def cross(self, p):
+        """From out wide by the byline, in the air to whoever is free in the
+        box."""
+        P = self.players
         team = p[2]
-        dirn = 1.0 if team == 0 else -1.0
         best = None
         for n in range(team * 11 + 1, team * 11 + 11):
-            q = self.players[n]
-            if q is p:
+            q = P[n]
+            if q is p or _rel(q[0], team) < PITCH_L - 20.0 or abs(
+                    q[1] - PITCH_W * 0.5) > 14.0:
                 continue
-            d = math.hypot(q[0] - p[0], q[1] - p[1])
-            if d < 4.0 or d > 40.0:
-                continue
-            marked = min(math.hypot(o[0] - q[0], o[1] - q[1])
-                         for o in self.players if o[2] != team)
-            score = (dirn * (q[0] - p[0]) * 0.5 - (8.0 if marked < 3.0 else 0.0)
-                     - d * 0.05 + rng.uniform(0.0, 4.0))
+            free = min(math.hypot(o[0] - q[0], o[1] - q[1])
+                       for o in P[(1 - team) * 11:(1 - team) * 11 + 11])
+            score = min(free, 6.0) + self.rng.uniform(0.0, 3.0)
             if best is None or score > best[0]:
-                best = (score, n, q)
+                best = (score, n)
         if best is None:
-            return
-        _, n, q = best
-        d = math.hypot(q[0] - p[0], q[1] - p[1])
-        err = rng.gauss(0.0, 0.06 / self.rating[team])
-        ang = math.atan2(q[1] - p[1], q[0] - p[0]) + err
-        sp = max(9.0, min(22.0, d * 1.1 + 6.0))
-        self.boot(p, p[0] + math.cos(ang) * d, p[1] + math.sin(ang) * d, sp)
-        self.target = n
+            return False
+        self.pass_to(p, best[1], lofted=True)
+        return True
 
-    def pick_up(self, dt):
+    def clear(self, p):
+        """Under pressure near his own goal: up the field, high, anywhere."""
+        team = p[2]
+        rx = self.rng.uniform(55.0, 75.0)
+        ty = PITCH_W * 0.5 + self.rng.uniform(-24.0, 24.0)
+        tx = rx if team == 0 else PITCH_L - rx
+        self.target = None
+        self.boot(p, tx, ty, roll_speed(math.hypot(tx - p[0], ty - p[1]), 0.3))
+        self.lofted = (tx, ty)
+
+    def distribute(self, p):
+        """The keeper: out to a defender or a midfielder, or a long one."""
+        got = self.best_pass(p, 60.0)
+        if got is not None and got[0] > 4.0:
+            self.pass_to(p, got[1], at=got[2:])
+        else:
+            self.clear(p)
+
+    def take(self, n):
+        p = self.players[n]
+        self.owner, self.since = n, 0.0
+        self.think = self.rng.uniform(0.15, 0.45)
+        self.last, self.target, self.shot, self.lofted = p[2], None, False, None
+        self.plan_in = 0.0
+
+    def pick_up(self):
         ball = self.ball
+        if self.lofted is not None:
+            return                      # over their heads
+        rng = self.rng
         sp = math.hypot(ball[2], ball[3])
-        first = self.rng.randrange(22)          # nobody first by being listed first
+        # The one a pass is for, there to meet it: his, unless it is short of him.
+        meet = False
+        if self.target is not None:
+            r = self.players[self.target]
+            meet = math.hypot(r[0] - ball[0], r[1] - ball[1]) < 3.5
+        first = rng.randrange(22)       # nobody first by being listed first
         for k_ in range(22):
             n = (first + k_) % 22
             p = self.players[n]
-            if math.hypot(p[0] - ball[0], p[1] - ball[1]) > 1.1:
+            if self.is_down(n) or (n == self.kicker[0] and self.t < self.kicker[1]):
+                continue
+            if meet and n != self.target:
+                continue
+            reach = 1.6 if (p[3] == 0 and not self.shot) or n == self.target else 1.1
+            if math.hypot(p[0] - ball[0], p[1] - ball[1]) > reach:
                 continue
             if self.restart is not None and self.restart[0] != p[2] and (
                     self.t < self.restart[1]):
                 continue
-            if self.shot and self.rng.random() > (0.65 if p[3] == 0 else 0.15):
-                continue                # a shot: the keeper sometimes, a block now
-                                        # and then
-            if p[2] != self.last and n != self.target and self.rng.random() > 0.5:
+            if self.shot:
+                if p[2] == self.last or rng.random() > (0.1 if p[3] == 0 else 0.12):
+                    continue            # the keeper sometimes, a block now and then
+            elif n != self.target and rng.random() > (
+                    (0.04 if sp > 14.0 else 0.15) if p[2] != self.last else 0.8):
                 continue
-            self.owner, self.since, self.think = n, 0.0, self.rng.uniform(0.2, 0.5)
-            self.last, self.target, self.restart = p[2], None, None
-            self.shot = False
+            kind = self.restart[2] if self.restart is not None else None
+            restart = self.restart
+            self.take(n)
+            if kind in ("corner", "throw"):
+                # Taking it: a moment for the rest to get there.
+                self.restart = (p[2], self.t + (1.5 if kind == "corner" else 0.6),
+                                kind)
+                p[0], p[1] = ball[0], ball[1]
+            elif restart is not None:
+                self.restart = None
+            if kind == "corner":
+                self.think = 0.0
             return
 
     def tackles(self, dt):
         p = self.players[self.owner]
-        if self.since < 0.6:
+        if self.since < 0.5 or p[3] == 0 or self.restart is not None:
             return
-        for n, q in enumerate(self.players):
-            if q[2] == p[2] or math.hypot(q[0] - p[0], q[1] - p[1]) > 1.3:
+        rng = self.rng
+        for n in range((1 - p[2]) * 11, (1 - p[2]) * 11 + 11):
+            q = self.players[n]
+            if self.is_down(n) or math.hypot(q[0] - p[0], q[1] - p[1]) > 2.5:
                 continue
-            deep = abs(p[0] - (0.0 if p[2] == 1 else PITCH_L)) < 30.0
-            rate = (3.2 if deep else 0.9) * self.rating[q[2]] / self.rating[p[2]]
-            if self.rng.random() < dt * rate:
-                if self.rng.random() < 0.6:
-                    self.owner, self.since, self.last = n, 0.0, q[2]
-                    self.think = self.rng.uniform(0.2, 0.5)
+            deep = _rel(p[0], p[2]) > PITCH_L - 30.0
+            rate = (1.1 if deep else 0.7) * self.rating[q[2]] / self.rating[p[2]]
+            if math.hypot(q[0] - p[0], q[1] - p[1]) < 1.3:
+                rate *= 3.0             # right on him: it is settled quickly
+            if rng.random() < dt * rate:
+                r = rng.random()
+                was = self.owner
+                if r < 0.45:
+                    # Won it: he's off with it, the other left behind.
+                    self.take(n)
+                    self.down(was, TACKLE_STUN)
+                elif r < 0.7:
+                    # Knocked loose.
+                    a = rng.uniform(0.0, math.tau)
+                    self.boot(q, p[0] + math.cos(a), p[1] + math.sin(a), 6.0)
+                    self.down(was, 0.4)
+                    self.down(n, 0.4)
                 else:
-                    a = self.rng.uniform(0.0, math.tau)
-                    self.boot(q, q[0] + math.cos(a), q[1] + math.sin(a), 4.0)
+                    # Missed him: he goes past.
+                    self.down(n, TACKLE_STUN)
                 return
 
     def out_of_play(self):
@@ -45412,17 +45933,18 @@ class Match:
         if 0.0 <= x <= PITCH_L and 0.0 <= y <= PITCH_W:
             return False
         self.shot = False
+        self.lofted = None
+        self.plan_in = 0.0
         if x < 0.0 or x > PITCH_L:
             defend = 0 if x < 0.0 else 1         # whose goal it is
             if abs(y - PITCH_W * 0.5) < GOAL_HALF:
                 keeper = self.players[defend * 11]
-                reach = 1.4 + 1.2 * self.rating[defend]
-                if abs(keeper[1] - y) < reach and self.rng.random() < 0.8:
+                reach = 1.2 + 1.0 * self.rating[defend]
+                if abs(keeper[1] - y) < reach and self.rng.random() < KEEPER_SAVES:
                     keeper[0] = 1.0 if defend == 0 else PITCH_L - 1.0
                     keeper[1] = max(PITCH_W * 0.5 - 3.0,
                                     min(PITCH_W * 0.5 + 3.0, y))
-                    self.owner, self.since, self.last = defend * 11, 0.0, defend
-                    self.target = None
+                    self.take(defend * 11)
                     return True
                 scorer = 1 - defend
                 self.score[scorer] += 1
@@ -45430,19 +45952,21 @@ class Match:
                 self.banner, self.banner_t = "GOAL", self.t
                 ball[0], ball[1] = (-1.0 if defend == 0 else PITCH_L + 1.0), y
                 ball[2] = ball[3] = 0.0
+                self.owner, self.target, self.restart = None, None, None
                 self.pause, self.pending = 3.0, defend
                 return True
             if self.last == defend:
                 # A corner: on the flag, and theirs.
                 ball[0] = 0.3 if defend == 0 else PITCH_L - 0.3
                 ball[1] = 0.3 if y < PITCH_W * 0.5 else PITCH_W - 0.3
-                self.restart = (1 - defend, self.t + 2.0)
+                self.restart = (1 - defend, self.t + 4.0, "corner")
             else:
+                # A goal kick: the keeper's.
                 keeper = self.players[defend * 11]
-                self.owner, self.since, self.last = defend * 11, 0.0, defend
                 keeper[0] = 1.0 if defend == 0 else PITCH_L - 1.0
                 keeper[1] = PITCH_W * 0.5
                 ball[2] = ball[3] = 0.0
+                self.take(defend * 11)
                 return True
             ball[2] = ball[3] = 0.0
             self.target = None
@@ -45451,7 +45975,7 @@ class Match:
         ball[1] = 0.3 if y < 0.0 else PITCH_W - 0.3
         ball[0] = max(0.5, min(PITCH_L - 0.5, x))
         ball[2] = ball[3] = 0.0
-        self.restart = (1 - self.last, self.t + 2.0)
+        self.restart = (1 - self.last, self.t + 4.0, "throw")
         self.target = None
         return True
 
@@ -45459,11 +45983,7 @@ class Match:
 def match_odds(m):
     """What the window pays on each bet, now: from the score, the time left
     and the two sides, as Poisson goals for each, with the house's cut."""
-    left = play_left(m.t)
-    r = m.rating[0] / m.rating[1]
-    norm = (r ** GOAL_SWAY + r ** -GOAL_SWAY) * 0.5
-    lh = GOAL_RATE * left * r ** GOAL_SWAY / norm * HOME_TILT
-    la = GOAL_RATE * left * r ** -GOAL_SWAY / norm / HOME_TILT
+    lh, la = goal_rates(m.rating, play_left(m.t))
     ph = [math.exp(-lh) * lh ** k / math.factorial(k) for k in range(12)]
     pa = [math.exp(-la) * la ** k / math.factorial(k) for k in range(12)]
     win = draw = lose = 0.0
@@ -45482,8 +46002,10 @@ def match_odds(m):
          "next_home": some * lh / tot if tot > 0 else 0.0,
          "next_away": some * la / tot if tot > 0 else 0.0,
          "next_none": 1.0 - some}
-    return {k: (None if v < 0.01 else max(1.05, min(40.0, round(0.86 / v, 1))))
-            for k, v in p.items()}
+    # The house's cut is 14%, and more on a long shot, the way a bookmaker's
+    # is: one goalless match too many in a night pays a long price.
+    return {k: (None if v < 0.01 else max(1.05, min(40.0, round(
+        (0.86 - max(0.0, 0.2 - v)) / v, 1)))) for k, v in p.items()}
 
 
 class Stands:
@@ -45491,19 +46013,31 @@ class Stands:
     or bet on, the bets, and the penalties if you are taking them."""
 
     def __init__(self):
-        self.matches = {}       # (stadium seed, idx): Match
+        self.matches = {}       # (idx, game): Match
         self.bets = []
         self.sel = 0
         self.stake_i = 0
         self.said, self.said_at = "", -99.0
         self.pens = None
+        self.table = False      # l: the league table up instead of the pitch
 
-    def match(self, st, idx):
-        key = (st["seed"], idx)
+    def match(self, st, idx, game=None):
+        game = stadium_game(st) if game is None else game
+        key = (idx, game)
         m = self.matches.get(key)
         if m is None:
-            m = self.matches[key] = Match(st, idx)
+            m = self.matches[key] = Match(st, idx, game)
         return m
+
+    def round_of(self, st, m, clock):
+        """Every game of m's round, played on to the clock: the scores
+        from round the city for the table."""
+        got = []
+        for g in range(LEAGUE_GAMES):
+            o = m if g == m.game else self.match(st, m.idx, g)
+            o.update(clock, None if o is m else CATCH_UP)
+            got.append(o)
+        return got
 
     def now_on(self, st, clock):
         """(the match to watch, the one to bet on): the one being played, or
@@ -45532,6 +46066,12 @@ class Stands:
         """Every match with a bet on it played on, and every bet that is
         decided paid or lost. What it pays, in dollars."""
         paid = 0
+        # Every match with a bet on it, and every one whose score has been up
+        # on the board: once seen, its result goes in the table as it ends.
+        bet_on = {id(b["m"]) for b in self.bets}
+        for m in self.matches.values():
+            if not m.done() and id(m) not in bet_on:
+                m.update(clock, CATCH_UP)
         for m in {id(b["m"]): b["m"] for b in self.bets}.values():
             m.update(clock)
         keep = []
@@ -45733,7 +46273,7 @@ def _stand_crowd(ch, co, y, x0, x1, st, m, now, k):
         side = 0 if x < (x0 + x1) // 2 else 1
         up = abs(x - wave) < 3 * k or (goal and side == scorer and int(now * 6) % 2)
         ch[y][x] = "^" if up else "oO@o"[(mm >> 3) % 4]
-        co[y][x] = mus(m.teams[side][2]) if (mm >> 6) % 3 else HUD
+        co[y][x] = mus(m.kit[side]) if (mm >> 6) % 3 else HUD
 
 
 def render_stadium(st, stands, m, bet_m, width, height, now, clock):
@@ -45748,7 +46288,6 @@ def render_stadium(st, stands, m, bet_m, width, height, now, clock):
         _text(ch, co, min(height - 1, height // 2 + 1), 1, "x to leave", GOLD_DIM)
         return ch, co
     k = big_scale(width, height)
-    rev = curses.A_REVERSE
     t = clock - m.kick
     # The scoreboard.
     mins = match_minute(m.t)
@@ -45768,7 +46307,7 @@ def render_stadium(st, stands, m, bet_m, width, height, now, clock):
         x = (width - bw) // 2
         for n, c in enumerate(board + " " + clock_word):
             side = 0 if n < 3 else 1 if 6 < n < len(board) else -1
-            attr = mus(m.teams[side][2]) if side >= 0 else GOLD
+            attr = mus(m.kit[side]) if side >= 0 else GOLD
             _blocks(ch, co, 1, x + n * 4 * sxk, c, attr, sxk, sxk)
         top = 1 + 5 * sxk + 1
     else:
@@ -45776,23 +46315,168 @@ def render_stadium(st, stands, m, bet_m, width, height, now, clock):
                                            m.teams[1][0], clock_word)
         x = (width - len(line)) // 2
         _text(ch, co, 1, x, line, GOLD)
-        _text(ch, co, 1, x, m.teams[0][0], mus(m.teams[0][2]))
+        _text(ch, co, 1, x, m.teams[0][0], mus(m.kit[0]))
         _text(ch, co, 1, x + len(line) - len(clock_word) - 5 - len(m.teams[1][0]),
-              m.teams[1][0], mus(m.teams[1][2]))
+              m.teams[1][0], mus(m.kit[1]))
     # The far stand.
     panel = 5
     heads = 2 * k
     for y in range(top, top + 2 * k):
         _stand_crowd(ch, co, y, 0, width, st, m, now, k)
     shape = _pitch_shape(width, height, k, top + 2 * k + 1, height - panel - heads - 1)
+    if stands.table or table_time(t):
+        # The league table up on the big screen instead.
+        _league_board(ch, co, top + 2 * k + 1, height - panel - heads - 1, width, k,
+                      st, stands, m, clock)
+    else:
+        _pitch_and_play(ch, co, shape, width, height, k, m, t, now)
+    # The row in front: heads.
+    hy = height - panel - heads
+    for x in range(0, width, 4 * k):
+        art = ["(_)"] if k == 1 else [" ,-. ", "(   )"]
+        for r, line in enumerate(art):
+            for d, c in enumerate(line):
+                yy, xx = hy + r, x + d + (2 * k if (x // (4 * k)) % 2 else 0)
+                if c != " " and 0 <= yy < height - panel and 0 <= xx < width:
+                    ch[yy][xx], co[yy][xx] = c, BARK
+    # The window: the prices, your bets, what happened to them.
+    py0 = height - panel
+    odds = match_odds(bet_m)
+    open_ = stands.open_for_bets(bet_m)
+    place = {row[0]: n + 1 for n, row in enumerate(league_table(bet_m.idx))}
+    head = ("THE WINDOW  -  %s (%s) v %s (%s)  -  $%d a bet" % (
+        bet_m.teams[0][0], ordinal(place[bet_m.sides[0]]).lower(), bet_m.teams[1][0],
+        ordinal(place[bet_m.sides[1]]).lower(), BET_STAKES[stands.stake_i])
+        if open_ else "THE WINDOW IS SHUT")
+    _text(ch, co, py0, 1, head[:width - 2], GOLD)
+    # The bets along a line, from far enough along that the picked one shows.
+    words = []
+    for n, (kind, _) in enumerate(BET_KINDS):
+        o = odds.get(kind)
+        label = "%s %s" % (bet_name(bet_m, kind), ("%.1f" % o) if o else "-")
+        mine = n == stands.sel % len(BET_KINDS)
+        words.append((("[%s]" if mine else " %s ") % label, mine, o))
+    first = 0
+    pick = stands.sel % len(BET_KINDS)
+    while (first < pick and sum(len(w_) + 1 for w_, _, _ in words[first:pick + 1])
+           > width - 3):
+        first += 1
+    x = 1
+    for word_, mine, o in words[first:]:
+        if x + len(word_) >= width - 1:
+            break
+        _text(ch, co, py0 + 1, x, word_,
+              (FLASH if mine else HUD) if open_ and o else HAZE)
+        x += len(word_) + 1
+    if stands.bets:
+        line = "on: " + ",  ".join(
+            "$%d %s @%.1f" % (b["stake"], bet_name(b["m"], b["kind"]).lower(),
+                              b["odds"])
+            for b in stands.bets)
+        _text(ch, co, py0 + 2, 1, line[:width - 2], BULB)
+    if stands.said and now - stands.said_at < 8.0:
+        _text(ch, co, py0 + 3, 1, stands.said[:width - 2], STAR_WARM)
+    help_ = "a d the bet  -  n the stake  -  p puts it on  -  l the table"
+    if pens_open(m, clock):
+        help_ += "  -  k penalties, $%d for five" % PEN_COST
+    _text(ch, co, py0 + 4, 1, help_[:width - 2], GOLD_DIM)
+    return ch, co
+
+
+
+def table_time(t):
+    """When the big screen puts the league table up by itself: half-time,
+    and the break before the next match, once the whistle has had a look."""
+    return MATCH_H1 + 4.0 <= t < MATCH_H2 - 3.0 or t >= MATCH_FT + 4.0
+
+
+
+def _league_board(ch, co, y0, y1, width, k, st, stands, m, clock):
+    """The league table between rows y0 and y1: the ten teams by points,
+    the two playing here marked, and the round's five games round the city
+    with their scores as they stand."""
+    games = stands.round_of(st, m, clock)
+    rows = league_table(m.idx, games)
+    wide = width >= 66
+    if wide:
+        fmt, head = ("%2d  %-12s%3d%4d%3d%3d%5d%4d%5s%5d   ",
+                     " #  TEAM          P   W  D  L   GF  GA   GD  PTS   FORM")
+    else:
+        fmt, head = "%2d %-12s%3d%5s%4d", " # TEAM          P   GD PTS"
+    bw = len(head) + (5 if wide else 0)
+    x0 = max(0, (width - bw) // 2)
+    gap = 2 if k > 1 and y1 - y0 >= 2 * (len(rows) + LEAGUE_GAMES) + 8 else 1
+    y = y0
+    title = "THE CITY LEAGUE  -  ROUND %d OF %d" % (m.round + 1, LEAGUE_ROUNDS)
+    if k > 1 and y1 - y0 >= 5 * (k - 1) + 2 * (len(rows) + LEAGUE_GAMES) + 8:
+        word = "THE LEAGUE"
+        if blocks_width(word, k - 1) < width - 4:
+            _blocks(ch, co, y, (width - blocks_width(word, k - 1)) // 2, word, GOLD,
+                    k - 1, k - 1)
+            y += 5 * (k - 1) + 1
+            title = "ROUND %d OF %d" % (m.round + 1, LEAGUE_ROUNDS)
+    if y1 - y < len(rows) + 3:
+        title = ""                      # a small window: the table first
+    if title:
+        _text(ch, co, y, max(0, (width - len(title)) // 2), title[:width], GOLD)
+        y += 2
+    if y < y1:
+        _text(ch, co, y, x0, head[:width - x0], GOLD_DIM)
+    y += 1
+    here = set(m.sides)
+    for n, r in enumerate(rows):
+        if y >= y1:
+            break
+        team = TEAMS[r[0]]
+        gd = "%+d" % (r[5] - r[6]) if r[5] != r[6] else "0"
+        if wide:
+            line = fmt % (n + 1, team[0], r[1], r[2], r[3], r[4], r[5], r[6], gd, r[7])
+        else:
+            line = fmt % (n + 1, team[0], r[1], gd, r[7])
+        _text(ch, co, y, x0, line[:width - x0], FLASH if r[0] in here else HUD)
+        _text(ch, co, y, x0 + 4 - (not wide), team[0][:width - x0 - 4],
+              mus(m.kit[m.sides.index(r[0])] if r[0] in here else team[2]))
+        if r[0] in here and x0 >= 2:
+            _text(ch, co, y, x0 - 2, ">", FLASH)
+        if wide:
+            fx = x0 + len(line)
+            for d, c in enumerate(r[8][-5:]):
+                if fx + d < width:
+                    _text(ch, co, y, fx + d, c, mus("lime") if c == "W" else
+                          GOLD_DIM if c == "D" else ROU_RED)
+        y += gap
+    # The round, round the city: as it stands.
+    y += 1
+    if y < y1:
+        word = "THIS ROUND"
+        _text(ch, co, y, max(0, (width - len(word)) // 2), word, GOLD)
+    y += 1
+    for g in games:
+        if y >= y1:
+            break
+        tt = clock - g.kick
+        when = ("FT" if g.done() else "HT" if MATCH_H1 <= tt < MATCH_H2 else
+                "%d'" % match_minute(g.t))
+        line = "%s %d - %d %s  %s" % (g.teams[0][1], g.score[0], g.score[1],
+                                      g.teams[1][1], when)
+        x = max(0, (width - len(line)) // 2)
+        _text(ch, co, y, x, line[:width - x], FLASH if g is m else HUD)
+        _text(ch, co, y, x, g.teams[0][1], mus(g.kit[0]))
+        _text(ch, co, y, x + len(line) - len(when) - 5, g.teams[1][1], mus(g.kit[1]))
+        if g is m and x + len(line) + 9 < width:
+            _text(ch, co, y, x + len(line) + 2, "<- here", GOLD_DIM)
+        y += 1
+
+def _pitch_and_play(ch, co, shape, width, height, k, m, t, now):
+    """The pitch, the players on it, the ball, and what just happened."""
+    rev = curses.A_REVERSE
     for x, y, c, a in _pitch_cells(width, height, shape, True):
         if 0 <= y < height and 0 <= x < width:
             ch[y][x], co[y][x] = c, a
     # The players and the ball.
     for n, p in enumerate(m.players):
         sx, sy = pitch_to_screen(shape, p[0], p[1])
-        colour = (mus("lime") if p[3] == 0 and p[2] == 0 else
-                  mus("cream") if p[3] == 0 else mus(m.teams[p[2]][2]))
+        colour = mus(m.kit[p[2] + (2 if p[3] == 0 else 0)])
         for dy in range(max(1, k - 1)):
             for dx in range(k):
                 yy, xx = int(sy) - dy, int(round(sx)) + dx
@@ -45828,56 +46512,6 @@ def render_stadium(st, stands, m, bet_m, width, height, now, clock):
             attr = (NEON[int(now * 6.0) % len(NEON)][0] if word.startswith("GOAL")
                     else GOLD)
             _blocks(ch, co, by_, bx_, word, attr, sx_, sy_)
-    # The row in front: heads.
-    hy = height - panel - heads
-    for x in range(0, width, 4 * k):
-        art = ["(_)"] if k == 1 else [" ,-. ", "(   )"]
-        for r, line in enumerate(art):
-            for d, c in enumerate(line):
-                yy, xx = hy + r, x + d + (2 * k if (x // (4 * k)) % 2 else 0)
-                if c != " " and 0 <= yy < height - panel and 0 <= xx < width:
-                    ch[yy][xx], co[yy][xx] = c, BARK
-    # The window: the prices, your bets, what happened to them.
-    py0 = height - panel
-    odds = match_odds(bet_m)
-    open_ = stands.open_for_bets(bet_m)
-    head = ("THE WINDOW  -  %s v %s  -  $%d a bet" % (
-        bet_m.teams[0][0], bet_m.teams[1][0], BET_STAKES[stands.stake_i])
-        if open_ else "THE WINDOW IS SHUT")
-    _text(ch, co, py0, 1, head[:width - 2], GOLD)
-    # The bets along a line, from far enough along that the picked one shows.
-    words = []
-    for n, (kind, _) in enumerate(BET_KINDS):
-        o = odds.get(kind)
-        label = "%s %s" % (bet_name(bet_m, kind), ("%.1f" % o) if o else "-")
-        mine = n == stands.sel % len(BET_KINDS)
-        words.append((("[%s]" if mine else " %s ") % label, mine, o))
-    first = 0
-    pick = stands.sel % len(BET_KINDS)
-    while (first < pick and sum(len(w_) + 1 for w_, _, _ in words[first:pick + 1])
-           > width - 3):
-        first += 1
-    x = 1
-    for word_, mine, o in words[first:]:
-        if x + len(word_) >= width - 1:
-            break
-        _text(ch, co, py0 + 1, x, word_,
-              (FLASH if mine else HUD) if open_ and o else HAZE)
-        x += len(word_) + 1
-    if stands.bets:
-        line = "on: " + ",  ".join(
-            "$%d %s @%.1f" % (b["stake"], bet_name(b["m"], b["kind"]).lower(),
-                              b["odds"])
-            for b in stands.bets)
-        _text(ch, co, py0 + 2, 1, line[:width - 2], BULB)
-    if stands.said and now - stands.said_at < 8.0:
-        _text(ch, co, py0 + 3, 1, stands.said[:width - 2], STAR_WARM)
-    help_ = "a d the bet  -  n the stake  -  p puts it on"
-    if pens_open(m, clock):
-        help_ += "  -  k penalties, $%d for five" % PEN_COST
-    _text(ch, co, py0 + 4, 1, help_[:width - 2], GOLD_DIM)
-    return ch, co
-
 
 def draw_keeper(ch, co, cx, y_bot, kh, gw, lean, attr):
     """The keeper, kh rows tall on the goal line: legs apart, his arms out
@@ -50044,6 +50678,8 @@ def main(stdscr):
                 stadium.sel += -1 if key in (curses.KEY_LEFT, ord("a")) else 1
             elif at_stadium and key in (ord("n"), ord("N")):
                 stadium.stake_i = (stadium.stake_i + 1) % len(BET_STAKES)
+            elif at_stadium and key in (ord("l"), ord("L")):
+                stadium.table = not stadium.table
             elif at_stadium and key in (ord("p"), ord("P")):
                 bet_m_ = stadium.now_on(venue[1], match_clock(now))[1]
                 kind_ = BET_KINDS[stadium.sel % len(BET_KINDS)][0]
