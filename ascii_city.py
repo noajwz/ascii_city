@@ -18748,6 +18748,275 @@ def drones_near(x, z, now):
     """For the HUD: a show on tonight, near enough to see."""
     return night(now)["drones"] and bool(drone_sites(x, z, DRONE_REACH))
 
+# --- what comes up off the end of the pier ----------------------------------------
+# Asked for on 2026-12-21: very rare, something long surfaces off the end of
+# the ocean pier, seen from the boardwalk - tied to the Old One, the white
+# catfish of the sea cave. One night in DEEPONE_ODDS, twice in the night, off
+# every pier: the water boils past the head of the pier; a long white back
+# comes up in humps and goes along the sea, crossways, so it reads as long
+# from the shore; then a head the width of the pier's hall comes up out of
+# the water on a neck, whiskers hanging off it to the sea - the Old One's
+# face, a great deal bigger - looks at the pier, and goes back down, and the
+# rings go out over the water. The old men fishing off the pier know what it
+# was. World points and spans, so the wheel and the hall stand in front.
+DEEPONE_ODDS = 45      # one night in this many
+DEEPONE_OUT = 45.0     # how far past the end of the pier it comes up
+DEEPONE_LIFE = 64.0    # seconds, from the boil to the last of the rings
+DEEPONE_AFTER = 30.0   # and the old men talk about it for this long after
+DEEPONE_SEEN = 900.0   # how far off it can be seen
+DEEPONE_SIZE = 2.0     # how much bigger than the Old One's own face, near enough
+DEEPONE_LONG = 240.0   # the length of the back, in units
+DEEPONE_NECK = 70.0    # how high the head comes up
+_deepone_at = [None]   # the menu's _: one coming up in a moment, at this time
+
+
+def deepone_t(now):
+    """How many seconds into a surfacing it is tonight, counting the old
+    men's talk after it, or None. Twice a night, at hashed times, and one
+    the menu has called up besides."""
+    nt = night(now)
+    if not nt["deepone"]:
+        return None
+    at = _deepone_at[0]
+    if at is not None and 0.0 <= now - at < DEEPONE_LIFE + DEEPONE_AFTER:
+        return now - at
+    k = int((now + _night_skip) / NIGHT_LENGTH)
+    tn = now + _night_skip - k * NIGHT_LENGTH
+    m = _mix(k, 31, 613)
+    for lo, hi, bits in ((0.18, 0.38, m & 255), (0.58, 0.80, (m >> 8) & 255)):
+        t = tn - NIGHT_LENGTH * (lo + (hi - lo) * bits / 255.0)
+        if 0.0 <= t < DEEPONE_LIFE + DEEPONE_AFTER:
+            return t
+    return None
+
+
+def deepone_sites(x, z, reach):
+    """Where it comes up, off each pier within reach: (x, z, the pier)."""
+    out = []
+    if not COAST or x + reach < COAST_LAND * CELL:
+        return out
+    k = (int((z - reach) / CELL) - PIER_ROW) // PIER_GAP
+    while k * PIER_GAP + PIER_ROW <= (z + reach) / CELL:
+        pier = sea_pier(k * PIER_GAP + PIER_ROW)
+        k += 1
+        if pier is None:
+            continue
+        sx = (pier[2] + 1) * CELL + DEEPONE_OUT
+        sz = (pier[0] + PIER_BROAD * 0.5) * CELL - 8.0     # off the hall's side
+        if (sx - x) ** 2 + (sz - z) ** 2 < reach * reach:
+            out.append((sx, sz, pier))
+    return out
+
+
+def _deepone_blob(cells, v, x, y, z, rh, rv):
+    """One round piece of it, into cells: (row, col) -> distance, only what
+    is above the water at that distance. The foam where it breaks the water
+    is the row the waterline is in."""
+    pr = v.project(x, y, z)
+    if pr is None or pr[2] < 2.0:
+        return
+    cx, cy, d = pr
+    hx, hy = rh * v.fx / d, rv * v.fy / d
+    wl = v.horizon + v.eye * v.fy / d       # the row the sea is in, there
+    r0 = int(math.floor(cy - hy + 0.5))
+    r1 = min(int(math.floor(cy + hy + 0.5)), int(math.floor(wl)))
+    c0, c1 = int(math.floor(cx - hx + 0.5)), int(math.floor(cx + hx + 0.5))
+    if r1 < -1 or r0 > v.height or c1 < 0 or c0 >= v.width:
+        return
+    hx, hy = max(hx, 0.5), max(hy, 0.5)
+    for r in range(max(r0, 0), min(r1, v.height - 1) + 1):
+        for c in range(max(c0, 0), min(c1, v.width - 1) + 1):
+            if ((c - cx) / hx) ** 2 + ((r - cy) / hy) ** 2 <= 1.0:
+                was = cells.get((r, c))
+                if was is None or d < was[0]:
+                    cells[(r, c)] = (d, r >= int(math.floor(wl)))
+
+
+def _deepone_paint(ch, co, v, walls, cells):
+    """The pieces as one white body: an edge where it meets the night, the
+    hide inside, and foam along the water."""
+    for (r, c), (d, foam) in cells.items():
+        if foam:
+            g, a = "~", SNOW
+        elif (r - 1, c) not in cells:
+            left, right = (r, c - 1) in cells, (r, c + 1) in cells
+            g = "/" if not left and right else "\\" if not right and left else "-"
+            a = SNOW
+        elif (r, c - 1) not in cells:
+            g, a = "(", SNOW
+        elif (r, c + 1) not in cells:
+            g, a = ")", SNOW
+        else:
+            g = ":" if (r * 3 + c) % 5 else "."
+            a = MOON_DIM
+        put_cell(ch, co, v, walls, c, r, d, g, a)
+
+
+def _deepone_line(ch, co, v, walls, pts, attr):
+    """A whisker: world points, each drawn with the slant it has on screen."""
+    prev = None
+    for x, y, z in pts:
+        pr = v.project(x, y, z)
+        if pr is None:
+            prev = None
+            continue
+        if prev is not None:
+            dx, dy = pr[0] - prev[0], pr[1] - prev[1]
+            g = ("|" if abs(dx) < abs(dy) * 0.4 else "-" if abs(dy) < abs(dx) * 0.4
+                 else "\\" if dx * dy > 0 else "/")
+            put_cell(ch, co, v, walls, int(round(pr[0])), int(round(pr[1])), pr[2],
+                     g, attr)
+        prev = pr
+
+
+def _ease(u):
+    u = min(1.0, max(0.0, u))
+    return u * u * (3.0 - 2.0 * u)
+
+
+def draw_deepone(ch, co, v, walls, now):
+    """It, off every pier in reach, if it is coming up now."""
+    t = deepone_t(now)
+    if t is None or t >= DEEPONE_LIFE:
+        return
+    for sx, sz, pier in deepone_sites(v.x, v.z, DEEPONE_SEEN):
+        _draw_deepone_at(ch, co, v, walls, sx, sz, t, now)
+
+
+def _draw_deepone_at(ch, co, v, walls, sx, sz, t, now):
+    far = (sx - v.x) ** 2 + (sz - v.z) ** 2 > 450.0 ** 2
+    g = DEEPONE_SIZE
+    # The boil: the sea going white along a band across the end of the pier,
+    # wider than its head, so the shore sees it either side; bubbles, and
+    # spray thrown up.
+    if t < 14.0:
+        reach = (8.0 + t * 5.0) * g
+        tick = int(now * 7.0)
+        for k in range(40 if far else 160):
+            m = _mix(k, tick + k * 3, 6607)
+            if (m >> 18) % 4 == 0:
+                continue
+            a = (m & 1023) / 1023.0 * math.tau
+            rr = (((m >> 10) & 255) / 255.0) ** 0.5
+            up = 0.15 + (m >> 20 & 3) * 0.35 * g
+            if (m >> 26) & 7 == 0:
+                up += (m >> 29 & 7) * 0.5 * g * min(1.0, t / 6.0)    # spray
+            put_point(ch, co, v, walls, sx + math.cos(a) * rr * 10.0 * g, up,
+                      sz + math.sin(a) * rr * reach, "oO~o.~"[(m >> 22) % 6],
+                      SNOW if (m >> 25) & 1 else MOON_DIM)
+    cells = {}
+    # The back, in humps, going along the sea crossways to the pier.
+    if 9.0 <= t < 34.0:
+        up = _ease((t - 9.0) / 4.0) * (1.0 - _ease((t - 29.0) / 5.0))
+        # Its middle goes past the end of the pier halfway through.
+        head = sz - DEEPONE_LONG * (0.5 + (t - 21.5) / 25.0)
+        s = 0.0
+        while s < DEEPONE_LONG:
+            r = 4.5 * g * (1.0 - 0.6 * s / DEEPONE_LONG)
+            y = (4.5 * g * math.sin(s * math.tau / (40.0 * g) - t * 1.6)
+                 - 1.0 * g - (1.0 - up) * 12.0 * g)
+            if y + r > 0.0 and s > 4.0 * g:
+                wx = sx + 7.0 * g * math.sin(s / (27.0 * g) + t * 0.2)
+                _deepone_blob(cells, v, wx, y, head + s, r, r)
+            s += 0.7 * g
+    # The head, up on its neck, looking at the pier; then down again.
+    h = None
+    if 33.0 <= t < 54.0:
+        top = DEEPONE_NECK
+        h = (-14.0 * g + (top + 14.0 * g) * _ease((t - 33.0) / 6.0)
+             - (top + 20.0 * g) * _ease((t - 48.0) / 6.0) + 0.6 * g * math.sin(t * 0.9))
+        sway = 1.5 * g * math.sin(t * 0.55)
+        y = -2.0
+        while y < h - 3.0 * g:
+            _deepone_blob(cells, v, sx, y, sz + sway * (y / max(h, 1.0)), 5.0 * g,
+                          1.1 * g)
+            y += 0.75 * g
+        if h > -7.0 * g:
+            _deepone_blob(cells, v, sx - g, h, sz + sway, 12.0 * g, 7.0 * g)
+    _deepone_paint(ch, co, v, walls, cells)
+    if h is not None and h > -2.0:
+        hz, fx_ = sz + sway, sx - 6.5 * g
+        # Its eyes, catching the pier's lights; the mouth across the face.
+        for e in (-1.0, 1.0):
+            if h + 1.5 * g > 0.0:
+                put_point(ch, co, v, walls, fx_, h + 0.8 * g, hz + e * 8.0 * g, "o",
+                          GOLD if int(now * 3.0) % 9 else MOON_DIM)
+        mouth = h - 3.0 * g
+        if mouth > 0.0:
+            k = -7.5 * g
+            while k <= 7.5 * g:
+                put_point(ch, co, v, walls, fx_, mouth, hz + k, "-", SNOW)
+                k += 0.5
+        if not far:
+            # The whiskers, from the corners of the mouth out and down to the
+            # water, two long and one short each side, swinging a little.
+            for e in (-1.0, 1.0):
+                for out, drop in ((11.0, 22.0), (6.0, 13.0), (15.0, 11.0)):
+                    pts = []
+                    n = int((out + drop) * g * 1.5)
+                    for i in range(n + 1):
+                        u = i / float(n)
+                        swing = 1.5 * g * math.sin(now * 1.1 + e + out) * u
+                        y = mouth - drop * g * u ** 1.6
+                        if y < 0.0:
+                            break
+                        pts.append((fx_ - 0.5, y,
+                                    hz + e * (7.5 + out * u ** 0.7) * g + swing))
+                    _deepone_line(ch, co, v, walls, pts, SNOW)
+    # Where it went down: rings going out over the water.
+    if t >= 50.0:
+        for k in range(3):
+            age = t - 50.0 - k * 2.5
+            if age <= 0.0:
+                continue
+            rr = (8.0 + age * 9.0) * g * 0.6     # out past the pier's head
+            n = 24 if far else min(200, int(rr * 2.2))
+            for i in range(n):
+                a = i * math.tau / n
+                put_point(ch, co, v, walls, sx + math.cos(a) * rr * 0.6, 0.1,
+                          sz + math.sin(a) * rr * 1.4, "~" if age < 6.0 else "-",
+                          SNOW if age < 5.0 else MOON_DIM)
+
+
+DEEPONE_SAYS = [
+    "\"that was the Old One's mother\"",
+    "\"she comes up to see the lights. always has\"",
+    "\"the Old One in the cave is hers. you can see it in the face\"",
+]
+
+
+def deepone_hint(x, z, now):
+    """For the HUD, on its night, near enough a pier: the old men fishing
+    off it watching the water, then what is coming up, then what they say."""
+    t = deepone_t(now)
+    if not night(now)["deepone"] or not deepone_sites(x, z, DEEPONE_SEEN):
+        return ""
+    if t is None:
+        if deepone_sites(x, z, 300.0):
+            return "  ~ the old men fishing off the pier are watching the water ~"
+        return ""
+    if t < 10.0:
+        return "  ~ the water off the end of the pier is boiling ~"
+    if t < 33.0:
+        return "  ~ something long, out past the end of the pier ~"
+    if t < 50.0:
+        return "  ~ it is looking at the pier ~"
+    k = _mix(int((now + _night_skip) / NIGHT_LENGTH), 37, 613)
+    return "  ~ an old man on the pier: %s ~" % DEEPONE_SAYS[k % len(DEEPONE_SAYS)]
+
+
+def skip_to_deepone(now):
+    """The menu's _: on to the next night it comes up, and up it comes in a
+    few seconds."""
+    global _night_skip
+    for _ in range(DEEPONE_ODDS * 8):
+        if night(now)["deepone"]:
+            _deepone_at[0] = now + 4.0
+            return True
+        _night_skip += NIGHT_LENGTH
+    return False
+
+
 # --- the blimp --------------------------------------------------------------------
 # One night in BLIMP_ODDS a blimp is out over the city - one to a square of it
 # BLIMP_TILE across, so wherever you are there is one about - going slowly round
@@ -26334,6 +26603,11 @@ def night(now):
         # looking up, nor with the power off, which would take the floodlights.
         got["game"] = (_mix(k, 23, 613) % GAME_ODDS == 0 and not got["alien"]
                        and not got["blackout"])
+        # What comes up off the pier: not the strange night, nor in fog, which
+        # would hide it, nor with the fireworks or the drones - one show a night.
+        got["deepone"] = (_mix(k, 29, 613) % DEEPONE_ODDS == 0 and not got["alien"]
+                          and not got["fog"] and not got["fireworks"]
+                          and not got["drones"])
         # The surf glowing: on its own, whatever else the night is.
         got["glowsea"] = _mix(k, 13, 613) % GLOWSEA_ODDS == 0 and not got["alien"]
         if got["alien"]:
@@ -26979,6 +27253,7 @@ def render_street(v, now):
         draw_ships(ch, co, v, walls, now)
     if COAST and v.x + 900.0 > COAST_LAND * CELL:
         draw_seafront(ch, co, v, walls, now, wet)
+        draw_deepone(ch, co, v, walls, now)
         for pier_ in near_sea_piers(v, 900.0):
             draw_sea_pier(ch, co, v, walls, pier_, now, wet)
         draw_beach(ch, co, v, walls, now, wet)
@@ -32439,6 +32714,7 @@ CHEAT_PLACES = [
     ("m", "corner store", "store"),
     ('"', "fortune teller", "fortune"),
     ("*", "dragon dance", "festival"),
+    ("_", "the deep one", "deepone"),
 ]
 
 # Off the panel, for the pty checks alone: with ASCII_CITY_TEST set, ctrl-a and
@@ -32481,7 +32757,7 @@ CHEAT_ZONES = ["industrial", "suburbs", "university", "beach"]
 # The panel's groups, by what you would go there for.
 CHEAT_GROUPS = [
     ("NIGHTLIFE", ["rave", "warehouse", "strip", "lemonade", "telescope", "fortune"]),
-    ("VIEWS", ["billboard"]),
+    ("VIEWS", ["billboard", "deepone"]),
     ("TRAVEL", ["metro", "elstation", "airport", "harbour"]),
 ]
 
@@ -33458,7 +33734,7 @@ def find_place(x, z, kind):
         return _festival_spot(x, z)
     if kind == "beach":
         return _beach_spot(x, z)
-    if kind == "seapier":
+    if kind == "seapier" or kind == "deepone":
         return _sea_pier_spot(x, z)
     if kind == "launchpad":
         return _launch_spot(x, z)
@@ -38758,6 +39034,8 @@ CAP_TIDE = ["Tide's comin' in, matey. The arch be half gone.",
             "Duck yer head an' wind in - we're leavin' soon!",
             "Out we go! Heads down, matey!"]
 CAP_CAVE_CABIN = "Hush now - the cabin's back on the Herring, matey."
+CAP_CAVE_DEEPONE = ("In we go. Quiet, matey - she came up off the pier "
+                    "tonight. The Old One'll be about.")
 CAVE_HUD = (" the sea cave  -  ad turns  -  f casts  -  x rows you out ")
 CAVE_ARCH_ART = [
     "            __..--~~^~~~~~^~~--..__            ",
@@ -39744,7 +40022,9 @@ BOTTLE_NOTES = ["\"the old one in the woods' lake is real. I saw it. bread. - M\
                 "\"I left on the Midnight Star and never came back. lovely out here.\"",
                 "\"there is pizza under the streets. ask the turtles.\"",
                 "\"the slots pay best after midnight. a friend.\"",
-                "\"if you can read this you are standing on a beach. hello.\""]
+                "\"if you can read this you are standing on a beach. hello.\"",
+                "\"it came up off the end of the pier and looked at me. white. "
+                "whiskers to the sea. - M\""]
 
 FISH_ART = {
     "round": ["      _.-~~-._    ",
@@ -40075,6 +40355,8 @@ def bite_pool(water, bait, now):
             odds *= 1.6
         if morning and "dawn" in likes:
             odds *= 2.0
+        if nt["deepone"] and sp["art"] == "catfish" and sp["legend"]:
+            odds *= 3.0             # her young one is about, the night she comes up
         out.append((n, odds))
     return out
 
@@ -41317,6 +41599,8 @@ TACKLE_TIPS = [
     "The further out the float goes, the bigger they come. The pier's head is deep.",
     "Out past the ships there's tuna. A boat, a big game rod, and a lure that size.",
     "Somebody saw the old one in the woods' lake. Thirty kilos of carp. Bread.",
+    "Some nights something comes up off the end of the pier. The old boys say it's "
+    "the Old One's mother.",
     "Rain brings the eels up. And they feed at dawn, if you ever see one.",
     "A glow float, at night - you'll see it go under from the end of the pier.",
     "They fish the fountain on the Strip. Security don't like it. Koi fetch a fortune.",
@@ -50821,6 +51105,12 @@ def main(stdscr):
                                 force_rave(now)
                                 note = "-> the woods rave (starting)"
                                 note_at = now
+                            if kind == "deepone":
+                                # The same again: on to its night, and up it
+                                # comes in a few seconds, out past the pier.
+                                skip_to_deepone(now)
+                                note = "-> the pier: watch the water past the end"
+                                note_at = now
                             if kind == "festival":
                                 # The same: on to the festival's night if this
                                 # is not it, and in front of the dragon.
@@ -51947,8 +52237,11 @@ def main(stdscr):
             if trip["phase"] == "out":
                 # There: anchored, and you fish off her side.
                 tx_, tz_, th_ = route_pose(trip["route"], 1.0)
-                trip.update(phase="fish", quip=trip["exp"].get("there", CAP_THERE),
-                            quip_at=now, seen="aim", snags=0)
+                quip_ = trip["exp"].get("there", CAP_THERE)
+                if trip["exp"].get("site") == "cave" and night(now)["deepone"]:
+                    quip_ = CAP_CAVE_DEEPONE
+                trip.update(phase="fish", quip=quip_, quip_at=now, seen="aim",
+                            snags=0)
                 if trip["exp"].get("face") == "pad":
                     # Turned to the pad, and the rocket timed to go up over you.
                     site_ = nearest_pad(tx_, tz_)
@@ -52698,6 +52991,7 @@ def main(stdscr):
                 or crew_hint(cam_x, cam_z)
                 or launch_hint(cam_x, cam_z, now)
                 or harbour_hint(cam_x, cam_z, now)
+                or deepone_hint(cam_x, cam_z, now)
                 or ("  ~ the aurora is out - look east, over the sea ~"
                     if aurora_out(now) > 0.3 else "")
                 or ("  ~ a drone show over the sea ~"

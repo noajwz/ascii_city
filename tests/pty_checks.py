@@ -150,7 +150,8 @@ def cases(run, report):
     # The museum: in at the door, up to the first piece and close, x back,
     # x out to the street.
     gm_st, gm_out = run([(F1, .5), (b"\x01z", 2.0)] + [(b"w", .3)] * 9
-                        + [(b"", 3.5), (b"x", 3.0), (b"a", 1.5)], cols=160, rows=45)
+                        + [(b"", 3.5), (b"x", 3.0), (b"a", 1.5)], cols=300, rows=60)
+    # (wide: on a wet night the HUD is long, and the note after it was cut off)
     gm_plain = ANSI.sub(b"", gm_out).decode("utf-8", "replace")
     gm_ok = report("the museum: in, and out with x", gm_st, gm_out)
     if gm_ok and gm_out and not ("the museum" in gm_plain
@@ -632,6 +633,18 @@ def cases(run, report):
         print("    no show, or the surf not glowing")
         dr_ok = False
     ok &= dr_ok
+    # Off the end of the pier: _ on the panel goes to its foot on its night,
+    # and up it comes - the boil on the top bar, then the long back.
+    do_st, do_out = run([(F1, .5), (b"_", 1.0), (b"", 17.0)], cols=300, rows=60)
+    do_plain = ANSI.sub(b"", do_out).decode("utf-8", "replace")
+    do_ok = report("off the end of the pier: _, the boil, something long", do_st,
+                   do_out)
+    if do_ok and do_out and not ("watch the water past the end" in do_plain
+                                 and "the pier is boiling" in do_plain
+                                 and "something long" in do_plain):
+        print("    not at the pier, or nothing came up")
+        do_ok = False
+    ok &= do_ok
     # The rocket: i on the panel straps you in; space lights it; a tap of w
     # tips her over; the map and back, the view from outside and back; x
     # twice is the escape motor, and x once more is out on the causeway.

@@ -406,3 +406,7 @@ s gives it slack; the gauge says CRACK), the cave lobster ($45 a kilo, squid onl
 (legendary, 30-90 kg, art `catfish`), and the smuggler's rum keg ($60), a rusty lantern and a
 skeleton's boot.
 
+**The Old One's mother** comes up off the end of the ocean pier on a very rare night (see What
+comes up off the end of the pier). That night the Old One bites three times as often, and the
+captain says so rowing you in (`CAP_CAVE_DEEPONE`).
+

@@ -37,6 +37,7 @@ or change something. Notes cross-reference each other by title ("see The univers
 - `river.md` - The river
 - `what-is-on-the-river.md` - What is on the river
 - `promenade.md` - The promenade, and what is on the water
+- `off-the-pier.md` - What comes up off the end of the pier
 - `coast.md` - The coast
 - `space-centre.md` - The space centre, its launch pad out on the sea, and the launches
 - `rocket.md` - Flying the rocket, and the space station

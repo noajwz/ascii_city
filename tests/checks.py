@@ -28,7 +28,7 @@ ac.COAST = False
 # is no beach for the taxi or the checks' jumps to find.
 COAST_KINDS = ("beach", "seapier", "seawheel", "launchpad", "mission",
                "harbour", "gangway", "marina", "piertackle", "herring", "subpen",
-               "rocket")
+               "rocket", "deepone")
 coast_jumps_ = [p_ for p_ in ac.CHEAT_HIDDEN if p_[2] in COAST_KINDS]
 coast_panel_ = [p_ for p_ in ac.CHEAT_PLACES if p_[2] in COAST_KINDS]
 ac.CHEAT_PLACES[:] = [p_ for p_ in ac.CHEAT_PLACES if p_[2] not in COAST_KINDS]
@@ -12868,6 +12868,128 @@ check("nor on any other night, nor anyone out to see it", sum(
         ac.View(xb_, zb_, math.pi * 0.5 - 0.7, 120, 36), t_))
 ac._sky_mode, ac._night_skip = sky0_, skip0_
 ac.AURORA = ac.AURORA_DIM = ac.AURORA_V = ac.AURORA_V_DIM = 0
+
+# --- off the end of the pier ------------------------------------------------------
+# Very rare: something long comes up past the end of the ocean pier, twice in
+# its night - the boil, a long white back in humps, a whiskered head on a neck
+# looking at the pier, the rings - and the old men fishing there know what it is.
+ks_ = [k_ for k_ in range(20000)
+       if ac.night(k_ * ac.NIGHT_LENGTH + 1.0 - ac._night_skip)["deepone"]]
+check("it comes up off the pier: very rare - about one night in fifty",
+      20000 / 80 < len(ks_) < 20000 / 30, "%d of 20000" % len(ks_))
+check("and never on the strange night, in fog, or with the fireworks or the drones",
+      not any(ac.night(k_ * ac.NIGHT_LENGTH + 1.0 - ac._night_skip)[w_] for k_ in ks_
+              for w_ in ("alien", "fog", "fireworks", "drones")))
+runs_ = []
+for k_ in ks_[:6] + [ks_[0] + 1]:
+    on_, n_ = False, 0
+    for s_ in range(int(ac.NIGHT_LENGTH)):
+        t_ = ac.deepone_t(k_ * ac.NIGHT_LENGTH + s_ + 0.5 - ac._night_skip)
+        n_ += t_ is not None and not on_
+        on_ = t_ is not None
+    runs_.append(n_)
+check("twice in its night, and not at all the night after", runs_[:6] == [2] * 6
+      and runs_[6] == 0, str(runs_))
+sp_o = ac.find_place(x0, z0, "deepone")
+sites_o = ac.deepone_sites(sp_o[0], sp_o[1], ac.DEEPONE_SEEN)
+osx_, osz_, opier_ = min(sites_o, key=lambda s_: abs(s_[1] - sp_o[1]))
+check("_ on the panel goes to the foot of a pier, and it comes up past the end",
+      sp_o == ac.find_place(x0, z0, "seapier")
+      and osx_ > (opier_[2] + 1) * ac.CELL + 20.0
+      and all(ac.coast_kind(int((osx_ + dx_) // ac.CELL), int((osz_ + dz_) // ac.CELL))
+              == "sea" for dx_ in (-20.0, 0.0, 20.0) for dz_ in (-120.0, 0.0, 120.0)))
+sk_o = ac._night_skip
+T_O = 3000.0
+check("and it is its night, and up it comes in a few seconds",
+      ac.skip_to_deepone(T_O) and ac.night(T_O)["deepone"]
+      and ac.deepone_t(T_O) is None and 0.5 < (ac.deepone_t(T_O + 5.0) or 0) < 1.5)
+
+
+def deep_cells_(t_, on_=True, w_=160, h_=45, view_=None):
+    """What the boardwalk sees t_ seconds into it, against the same moment
+    with the night not its night: the cells that differ, as (row, col)."""
+    sv_ = dict(ac._night_cache)
+    try:
+        now_ = ac._deepone_at[0] + t_
+        k_ = int((now_ + ac._night_skip) / ac.NIGHT_LENGTH)
+        out_ = []
+        for flag_ in (on_, False):
+            ac._night_cache[k_] = dict(ac.night(now_), deepone=flag_)
+            v_ = view_ or ac.View(sp_o[0], sp_o[1], sp_o[2], w_, h_)
+            g_, c_, _ = ac.render_street(v_, now_)
+            out_.append([list(zip(gr_, cr_)) for gr_, cr_ in zip(g_, c_)])
+        return {(y_, x_) for y_ in range(h_) for x_ in range(w_)
+                if out_[0][y_][x_] != out_[1][y_][x_]}
+    finally:
+        ac._night_cache.clear()
+        ac._night_cache.update(sv_)
+
+
+rain0_, snow0_ = ac.rain_intensity, (ac.SNOW, ac.MOON_DIM)
+ac.rain_intensity = lambda now: 0.0
+ac.SNOW, ac.MOON_DIM = 905, 906             # its white, apart from the sea's
+seen_o = {t_: deep_cells_(t_) for t_ in (6.0, 22.0, 44.0, 58.0, 70.0)}
+hz_o = ac.View(sp_o[0], sp_o[1], sp_o[2], 160, 45).horizon
+cols_ = {t_: {x_ for _, x_ in c_} for t_, c_ in seen_o.items()}
+check("from the boardwalk: the boil, the back, the head, the rings - then nothing",
+      len(seen_o[6.0]) > 5 and len(seen_o[22.0]) > 60 and len(seen_o[44.0]) > 150
+      and len(seen_o[58.0]) > 20 and not seen_o[70.0],
+      str({t_: len(c_) for t_, c_ in seen_o.items()}))
+check("the back is long: it goes across a good part of the view",
+      max(cols_[22.0]) - min(cols_[22.0]) > 40, str(sorted(cols_[22.0])[:3]))
+check("and the head stands up over the end of the pier, taller than the wheel",
+      min(y_ for y_, _ in seen_o[44.0]) < hz_o - 12
+      and all(y_ < hz_o + 6 for y_, _ in seen_o[22.0] | seen_o[44.0]),
+      "top row %d, horizon %d" % (min(y_ for y_, _ in seen_o[44.0]), hz_o))
+check("nothing of it on a night that is not its night",
+      not deep_cells_(44.0, on_=False))
+ok_big_ = True
+for w_, h_ in ((300, 90), (451, 133), (97, 31)):
+    for t_ in (3.0, 12.0, 25.0, 40.0, 52.0, 63.0):
+        try:
+            deep_cells_(t_, w_=w_, h_=h_)
+        except Exception as e_:                         # noqa: BLE001
+            ok_big_ = False
+            print("   ", w_, h_, t_, repr(e_))
+head_o = ac.View(opier_[2] * ac.CELL, osz_ + 8.0, math.pi / 2, 160, 45)
+check("every part of it draws at every size, and up close from the pier's head",
+      ok_big_ and len(deep_cells_(44.0, view_=head_o)) > 300)
+quiet_ = next(t_ for t_ in range(-30, -700, -10)          # none of its own on
+              if ac.deepone_t(ac._deepone_at[0] + t_) is None
+              and ac.night(ac._deepone_at[0] + t_)["deepone"])
+hints_ = [ac.deepone_hint(sp_o[0], sp_o[1], ac._deepone_at[0] + t_)
+          for t_ in (quiet_, 5.0, 20.0, 40.0, 60.0, 80.0)]
+check("the HUD: the old men watching the water, the boil, it, and what they say",
+      "watching the water" in hints_[0] and "boiling" in hints_[1]
+      and "something long" in hints_[2] and "looking at the pier" in hints_[3]
+      and "an old man on the pier" in hints_[4] and "Old One" in "".join(
+          ac.DEEPONE_SAYS) and "an old man" in hints_[5]
+      and ac.deepone_hint(sp_o[0] - 3000.0, sp_o[1], ac._deepone_at[0] + 20.0) == "",
+      str(hints_))
+old_n = [n_ for n_, s_ in enumerate(ac.FISH) if s_["name"] == "the Old One"][0]
+
+
+def old_odds_(flag_):
+    sv_ = dict(ac._night_cache)
+    try:
+        k_ = int((T_O + ac._night_skip) / ac.NIGHT_LENGTH)
+        ac._night_cache[k_] = dict(ac.night(T_O), deepone=flag_)
+        pool_ = dict(ac.bite_pool("cavedark", "worms", T_O))
+        return pool_[old_n] / sum(pool_.values())
+    finally:
+        ac._night_cache.clear()
+        ac._night_cache.update(sv_)
+
+
+check("the night she comes up, the Old One in the sea cave bites more",
+      old_odds_(True) > old_odds_(False) * 2.0
+      and "Old One" in ac.CAP_CAVE_DEEPONE
+      and any("pier" in n_ for n_ in ac.BOTTLE_NOTES)
+      and any("Old One's mother" in t_ for t_ in ac.TACKLE_TIPS))
+ac.rain_intensity = rain0_
+ac.SNOW, ac.MOON_DIM = snow0_
+ac._night_skip, ac._deepone_at[0] = sk_o, None
+ac._night_cache.clear()
 
 # --- the long walk ----------------------------------------------------------------
 # J: past everything there is to walk past - the coast, the woods, the strip,

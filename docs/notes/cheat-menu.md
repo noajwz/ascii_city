@@ -59,6 +59,10 @@ night with little enough moon for the glowing sea.
 **`*`, dragon dance** (AND THE REST, since NIGHTS is full): on to
 the festival's night if this is not it, and in front of the dragon - see The
 festival in Chinatown.
+**`_`, the deep one** (VIEWS, the left column's last free row): to the foot of
+the nearest ocean pier, on to the night something comes up off it, and up it comes in four
+seconds - see What comes up off the end of the pier. `_` because it was one of three keys
+with no case twin left (`l` would pair with `L`, the strike).
 
 **Four columns** (`draw_cheats()`): NIGHTLIFE (the raves, the Strip, lemonade, the
 stargazer, closing time), MONEY and VIEWS; the PARTS OF TOWN (the districts `1`–`8`, then `9`
