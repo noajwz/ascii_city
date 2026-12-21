@@ -122,3 +122,6 @@ already as tall as an 80x24 window allows): on to the next game night, the next
 kick-off in twenty seconds - then a taxi to the stadium, which has no key of its own (a taxi
 destination). ctrl-a `U` is the checks' jump to across the street from its gate. See The
 stadium.
+
+**The space station has no key of its own**: `i` straps you into the rocket and `p` flies
+you to it. Its pass over the city is up about a third of the time, every ten minutes.

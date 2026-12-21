@@ -1,4 +1,4 @@
-# Flying the rocket
+# Flying the rocket, and the space station
 
 Asked for on 2026-11-16: "It's time to make the rocket fly-able. Take your time it's literally
 rocket science ;) . Also I'd love it if I was able to fly to the moon as an easter egg."
@@ -9,7 +9,8 @@ rocket science ;) . Also I'd love it if I was able to fly to the moon as an east
 top of the rocket (`Spacecraft`). `i` on the panel puts you straight there. While you are in it
 that pad's own rocket is not drawn (`_crewed`): it would stand under you or go up beside you.
 Whatever happens, `x` at the end puts you back at the foot of the causeway (`_launch_spot()`),
-paid if you earned it (`RK_PAY`: home from orbit, home from the Moon).
+paid if you earned it (`RK_PAY`: home from orbit, home from the Moon, home from the
+station).
 
 ## The physics
 
@@ -66,7 +67,9 @@ not asking, that the Moon is up there and when its window opens (`rk_tli()`). Th
 once go across the top (`call()`). "...where are you going?" when you burn for it.
 
 **The guidance computer** (`rk_autopilot()`, `p`): from wherever you are, it works out what you
-want (`rk_goal()`: orbit from the pad, home from orbit, a landing about the Moon, home from it)
+want (`rk_goal()`: the station from the pad or from orbit until you have been aboard it, home from
+the station or from orbit after it, a landing about the Moon, home from it - see The space station
+below)
 and does it with your keys (`hand=False`), and any key of yours takes her back. It flies the
 gravity turn; coasts to apoapsis and circularises (keeps burning once started, nosed up if it is
 sinking - it gave up halfway once, when the time to apoapsis jumped to a whole orbit); waits for
@@ -138,3 +141,89 @@ apart (`RK_MOON_CALLS`), has nothing to say about it, at length. Each drawing is
 of times its own size from where you stand (`fit()`): stretched by any other amount some
 characters doubled and some did not, and the cow's face came out `((__~~)`. They stand
 wherever you come down - the Moon is the old man's, all of it.
+
+## The space station
+
+Asked for on 2026-12-21: "Let's expand on outer space a bit. Build the international space
+station." It goes round at `RK_ISS_ALT` (110 km), higher than the 80 km orbit mission control
+asks for, on a circle the way you go (`rk_station()`): from that orbit you are lower and faster,
+catching it up, so **getting there is the real thing** - wait for the window, burn up to its
+height timed to arrive a little behind it, and close in the last of the way. Everything stays in
+the plane, as the rest of the flight does: its middle is on the orbit, the line of modules is in
+the plane along the way it goes (`RK_ISS_BODY`, the only part of it you can hit), and the truss
+and arrays stand out of the plane, where nothing of yours goes. `rk_iss_axes()` gives its own
+two directions, along and up; `rk_iss_local()` and `rk_iss_point()` go between those and the
+plane, the point's speed with the turning in it (it keeps one side to the Earth).
+
+**Where it is at liftoff** (`RK_ISS_AT`) was measured: the guidance computer's climb, and the
+station put so that the wait for its window after it is about an orbit. It comes out all but
+overhead at liftoff, which is how a launch to a station is timed, and mission control on the pad
+says so.
+
+**The window** (`rk_iss_window()`): the Moon's transfer again, to arrive `RK_ISS_BEHIND` (2.5 km)
+behind it. It is not exact - the orbit under it is a little eccentric - and measured, the burn
+alone passes 10 km off it. **The last of the way** (`_ap_close()`, inside `RK_ISS_CLOSE`) takes
+that up: it wants to close on the port at a speed that falls with the distance (`0.3 + d / 40`,
+at most 40 m/s), and burns, nose along it, for whatever that wants and her speed against the port
+has not got - closed loop, so orbital mechanics' odd ways close in (thrust at it and you rise
+and fall behind) are corrected as they happen. From anywhere but behind the station it goes out
+from it and round behind first; behind it but off the port's line, onto the line first, so the
+last of it is straight along the port's axis and the window sees the station square on.
+Measured from the pad: orbit at 173 s, the burn up at 218, docked at about 300 - 79 s of
+closing in - with no bumps, and about half the upper stage's fuel left. A slow
+`0.3 + d / 250` took ten minutes, and dropping the warp to nothing whenever it burned did too:
+it warps at four while it burns, ten in the last kilometres (`max_warp()`).
+
+**Docking** (`_near_station()`, every step near its height): inside `RK_DOCK_R` (8 m) of the
+port (`RK_ISS_PORT`, at its back) at under `RK_DOCK_V` (0.8 m/s) against it and you are docked
+(`dock()`); into the rest of it under `RK_BUMP_V` (4 m/s) a bump, put back outside it at a third
+of the speed going the other way; faster, COLLISION and the end of the flight. Near it the step
+is short (`_h()`), so nothing goes through the port between one step and the next. Docked
+(`state "docked"`), she rides on the port (`_ride()`), time can go at any warp, and SPACE
+undocks (`undock()`), backing off at 0.6 m/s; she has to be 24 m off before the port will take
+her again (`port_clear`).
+
+**By hand.** Inside `RK_RCS_RANGE` (1 km) the throttle works the thrusters (`rcs()`, `RK_RCS`:
+1 m/s2 at full, a tap of W a tenth of that), and inside `RK_ISS_NEAR` (100 km) `h` goes on past
+retrograde to TARGET (nose on the port) and MATCH (nose against your drift from it). The dash
+says how far the port is and how fast it closes (range rate, minus closing); mission control
+(`rk_iss_advice()`) says when the window opens, how far ahead it is, and then the kilometres,
+the thrusters, the port. The guidance computer from the pad (`p`) flies the whole thing and
+hands her back docked; `p` docked brings her home ($1500, `RK_PAY[2]`). The Moon's hint in
+orbit comes after the station now, and `rk_goal()` no longer sends her to the Moon from the pad
+- before, an orbit with no apoapsis yet (the pad, the climb straight up) read as one bound for
+the Moon.
+
+**What you see.** Within 60 km (`RK_ISS_LOOK`) the window turns to the port (`rk_camera()`).
+`rk_draw_station()`: far off one steady light - white in the sun, a grey + in the Earth's shadow
+- with brackets and how far, so it can be found; closer, `ISS_PARTS`, a box model, every cell
+over a box's outline a ray tried against it in the station's own frame (a slab test), nearest
+wins. **A box thinner than a row where it is gets widened to one**: the truss, three metres
+thick, fell between the rays from 150 m and was not there. The arrays are gold and follow the
+sun (lit whenever it is on the station); modules white in the sun, grey in the shade, a dark band
+at each join, the odd lit window; the port at its back a ring with a green cross on it; red and
+green at the ends of the truss, a strobe, two lights by your port. Nothing of it shows round the
+far side of the Earth. From 60 m in the port's cross fills the middle of the window.
+
+**Aboard** (docked, the window; `render_aboard()`): the cupola - the round window and six
+round it, the hexagon turned a twelfth so that no frame between two windows is level (a level
+one is two rows of solid frame across, at two to one) - with the Earth straight down through
+it, the way she goes up the window; the inside dark round it, seams, handrails, a light or two;
+the crew floating either side (`ISS_CREW`, `_blow_up()` on a big window), a pen going round,
+and what they say (`iss_talk()`): about the city as it goes under (it is on the night side, so
+the coast's line of light), about the day when the sun is on the station. `v` docked is outside:
+a camera going slowly to and fro round the station with her on its port (`rk_iss_camera()`).
+
+**What it costs**, at 300x90: the window in to the port 18 to 26 ms; aboard 13 (41 at first:
+the cupola's shape is worked out once per size, `_cupola_shape()`, and the Earth is drawn
+through the windows only - `rk_scene()`'s `spans`); outside docked 22.
+
+**Going over the city** (`iss_pass()`, `draw_iss_pass()`; see The night sky): every
+`ISS_PASS_EVERY` (600 s, about one a night), up out of the west and across the southern sky or
+the northern, a steady white light, never blinking - which is how you tell it from a plane - and
+gone before it sets, red and then out, into the Earth's shadow. On the street by bearing, like
+the moon; on the skyline on the moon's scroll. Under 0.15 clarity, in fog and on the strange
+night it is not there. It has no key: a pass is up about a third of the time. Through the old
+man's telescope, while one is over, it crosses the field before the lander comes down, and he
+says so. Nothing ties it to the station you fly to: from the city a pass in the one plane
+everything flies in would go straight overhead, and the street sees 25 degrees of sky.

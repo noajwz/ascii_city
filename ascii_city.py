@@ -1304,6 +1304,15 @@ def draw_stars(ch, co, cam_x, ground, wet, now, tops):
             if 0 <= x < width and 0 <= my < min(top, tops[x]):
                 ch[my][x] = c
                 co[my][x] = MOON_DIM if dim else MOON
+    # And the station going over, on the same scroll.
+    p = iss_pass(now)
+    if p is not None and clear > 0.15 and not n["alien"]:
+        bearing, alt, stage = p
+        px = int(bearing / math.tau * width * 2.6 - off) % (width * 2) - width // 2
+        py = int(round((1.0 - alt) * (top - 1)))
+        if 0 <= px < width and 0 <= py < min(top, tops[px]):
+            g, a = ISS_PASS_LOOK[stage]
+            ch[py][px], co[py][px] = g, _deep_colour(a)
 
 
 def draw_flash_sky(ch, co, water, flash):
@@ -5825,6 +5834,14 @@ def render_telescope(width, height, now, since, nt):
             if 0 <= y < height and 0 <= xx < width and inside(xx, y):
                 ch[y][xx], co[y][xx] = c_, attr
 
+    if iss_pass(now) is not None and 1.5 <= t < 5.5 and not nt.get("alien"):
+        # The station going over: he has been waiting for it. Across the
+        # field in four seconds, the sun on its arrays.
+        q = (t - 1.5) / 4.0
+        ix = cx - R * 1.9 + q * R * 3.8
+        iy = int(round(cy - R * 0.55 + q * R * 0.3))
+        put(ix - 4, iy, "[##]=O=[##]", GOLD if int(now * 8) % 2 else STAR)
+        say = "There - the station, going over. Two kilometres a second, that is."
     if nt.get("alien") and 13.0 <= t < 19.0:     # the strange night: not a cow
         q = (t - 13.0) / 6.0
         sx_ = cx - R * 1.8 + q * R * 3.6
@@ -11772,6 +11789,57 @@ def draw_meteor(ch, co, v, tops, now, seen):
             seen.add((y, x))
 
 
+# The space station going over (see Flying the rocket, and the space
+# station): every ISS_PASS_EVERY seconds, rising in the west, across the
+# southern sky or the northern, and gone before it sets - into the Earth's
+# shadow, going red and then out, the way it does. A steady light, brighter
+# than the stars and never blinking, which is how you tell it from a plane.
+ISS_PASS_EVERY = 600.0  # seconds from one pass to the next: about one a night
+ISS_PASS_ARC = 240.0    # horizon to horizon, if it stayed in the sun all the way
+ISS_PASS_OFF = 137.0    # where in that the clock starts
+
+
+def iss_pass(now):
+    """The station going over the city now: (bearing, how far up the sky it
+    is - 0 the horizon, 1 as high as anything is drawn - and 0 in the sun,
+    1 going red, 2 nearly gone), or None."""
+    k = int((now + ISS_PASS_OFF) // ISS_PASS_EVERY)
+    t = now + ISS_PASS_OFF - k * ISS_PASS_EVERY
+    if t >= ISS_PASS_ARC:
+        return None
+    m = _mix(k, 0, 7331)
+    s = t / ISS_PASS_ARC
+    shadow = 0.6 + (m & 255) / 255.0 * 0.25     # where it goes into the shadow
+    if s > shadow + 0.04:
+        return None
+    peak = 0.4 + ((m >> 9) & 255) / 255.0 * 0.45
+    if m & 256:
+        bearing = -(math.pi / 2.0) * math.cos(math.pi * s)          # across the north
+    else:
+        bearing = math.pi + (math.pi / 2.0) * math.cos(math.pi * s)  # the south
+    stage = 0 if s < shadow else 1 if s < shadow + 0.025 else 2
+    return bearing % math.tau, peak * math.sin(math.pi * s), stage
+
+
+ISS_PASS_LOOK = [("*", "SNOW"), ("*", "EMBER_HOT"), (".", "EMBER")]
+
+
+def draw_iss_pass(ch, co, v, tops, now, seen):
+    """The station, if it is going over and this side of the sky."""
+    p = iss_pass(now)
+    if p is None or night(now)["alien"]:
+        return
+    bearing, alt, stage = p
+    sx = sky_col(v, bearing)
+    if sx is None:
+        return
+    y = int(round((1.0 - alt) * (v.horizon - 1)))
+    if 0 <= y < tops[sx] and y < v.horizon:
+        g, a = ISS_PASS_LOOK[stage]
+        ch[y][sx], co[y][sx] = g, _deep_colour(a)
+        seen.add((y, sx))
+
+
 def draw_sky(ch, co, v, walls, wet, now):
     """Stars, and a haze of distant roofs at the horizon.
 
@@ -11896,6 +11964,7 @@ def draw_sky(ch, co, v, walls, wet, now):
     if clear > 0.15:
         draw_moon(ch, co, v, tops, now, seen)
         draw_meteor(ch, co, v, tops, now, seen)
+        draw_iss_pass(ch, co, v, tops, now, seen)
         if coastal and moon_face(n["phase"]):
             v.moon_sx = sky_col(v, moon_dir(now)[0])
 
@@ -42960,11 +43029,96 @@ RK_STAGES = [
     ("LANDER", 2200.0, 1800.0, 30000.0, 320.0, 1.6),
 ]
 RK_NAME = "ASCII-1"
-RK_PAY = (500, 5000)   # home from orbit, and home from the Moon
+RK_PAY = (500, 5000, 1500)   # home from orbit, from the Moon, and from the station
 RK_HUD = (" %s  -  space stage  w s pitch  W S throttle  c cut  h hold  > < warp"
           "  m map  v view  p autopilot  -  x abort ")
 RK_HOLDS = [None, "pro", "retro"]
+RK_DOCK_HUD = (" aboard the station  -  v outside  m map  > < time  SPACE undocks"
+               "  p autopilot home  -  x abort ")
 _crewed = [None]       # the space centre whose rocket you are in
+
+# --- the space station ---------------------------------------------------------
+# Asked for on 2026-12-21: "Let's expand on outer space a bit. Build the
+# international space station." It goes round higher than the orbit mission
+# control asks for, the way you do, on a circle - so from that orbit you are
+# lower, faster and catching it up, and getting to it is the real thing: wait
+# for the window, a burn up to its height timed to arrive just behind it, then
+# the last kilometres closing in by hand or by the guidance computer, slower
+# and slower, onto the port at its back. Docked, you go aboard: the cupola,
+# with the Earth going by under it. Everything is in the plane, the station's
+# middle on its orbit: its long truss and the arrays at the ends of it stand
+# out of the plane (z), where nothing of yours can go, and what of it is in
+# the plane is the line of modules along the way it goes.
+RK_ISS_ALT = 110000.0    # its height
+RK_ISS_R = RK_R + RK_ISS_ALT
+RK_ISS_W = math.sqrt(RK_MU / RK_ISS_R ** 3)   # radians a second, going round
+RK_ISS_AT = 1.557        # where it is at liftoff, all but overhead: measured, so
+#                          a climb to orbit leaves about an orbit to wait for its window
+RK_ISS_BEHIND = 2500.0   # metres behind it the burn up to it aims to arrive
+RK_ISS_PORT = (-46.0, -4.0)   # the docking port: along it and up, from its middle
+RK_ISS_BODY = (-43.5, 29.0, -7.5, 1.5)   # what of it is in the plane: along, up
+RK_DOCK_R = 8.0          # inside this of the port, slow enough, and you are docked
+RK_DOCK_V = 0.8          # metres a second against the station: slow enough
+RK_BUMP_V = 4.0          # and faster than this into it is the end of the flight
+RK_RCS = 1.0             # near it the throttle works the thrusters: this at full
+RK_RCS_RANGE = 1000.0    # metres
+RK_ISS_NEAR = 100000.0   # the holds on it, and the dash's line about it, inside this
+RK_ISS_LOOK = 60000.0    # the window turns to it inside this
+RK_ISS_CLOSE = 30000.0   # and the guidance computer flies the last of it inside this
+RK_ISS_HOLDS = ["tgt", "match"]
+
+
+def rk_station(t):
+    """The station at mission time t: (x, y, vx, vy). Round the way you go,
+    clockwise, on a circle."""
+    a = RK_ISS_AT - RK_ISS_W * t
+    v = RK_ISS_R * RK_ISS_W
+    return (RK_ISS_R * math.cos(a), RK_ISS_R * math.sin(a),
+            v * math.sin(a), -v * math.cos(a))
+
+
+def rk_iss_axes(t):
+    """The station's middle, and its own two directions in the plane: along
+    the way it goes, and up, away from the Earth. ((x, y), along, up)."""
+    sx, sy, _, _ = rk_station(t)
+    ux, uy = sx / RK_ISS_R, sy / RK_ISS_R
+    return (sx, sy), (uy, -ux), (ux, uy)
+
+
+def rk_iss_local(x, y, t):
+    """Where a point of the plane is against the station: (along, up)."""
+    (sx, sy), (px, py), (ux, uy) = rk_iss_axes(t)
+    dx, dy = x - sx, y - sy
+    return dx * px + dy * py, dx * ux + dy * uy
+
+
+def rk_iss_point(a, b, t):
+    """A point of the station, along and up from its middle: where it is and
+    how fast it goes - its middle's speed and the turning of it, since it
+    keeps one side to the Earth. (x, y, vx, vy)."""
+    (sx, sy), (px, py), (ux, uy) = rk_iss_axes(t)
+    _, _, svx, svy = rk_station(t)
+    dx, dy = a * px + b * ux, a * py + b * uy
+    return sx + dx, sy + dy, svx + RK_ISS_W * dy, svy - RK_ISS_W * dx
+
+
+def rk_iss_window(sc):
+    """For the burn up to the station from a lower orbit: (seconds till it
+    is where it has to be when you burn, the burn's length). The Moon's
+    transfer again: burn when it is far enough ahead that you both get to
+    where your new orbit peaks together - you a little behind it."""
+    r = math.hypot(sc.x, sc.y)
+    at = (r + RK_ISS_R) / 2.0
+    fly = math.pi * math.sqrt(at ** 3 / RK_MU)
+    need = math.pi - RK_ISS_W * fly + RK_ISS_BEHIND / RK_ISS_R
+    sx, sy, _, _ = rk_station(sc.t)
+    lead = (math.atan2(sc.y, sc.x) - math.atan2(sy, sx)) % math.tau
+    n = math.sqrt(RK_MU / r ** 3) - RK_ISS_W
+    dv = math.sqrt(RK_MU * (2.0 / r - 1.0 / at)) - math.sqrt(RK_MU / r)
+    burn = dv * sc.mass() / max(1.0, RK_STAGES[sc.stage][3])
+    if n <= 1e-7:
+        return None, burn                   # as high as it is: no catching it up
+    return ((lead - need) % math.tau) / n - burn / 2.0, burn
 
 
 def crew_gate(site):
@@ -43086,16 +43240,47 @@ class Spacecraft:
         self.aim = math.pi / 2                  # where it wants the nose
         self.zoom = 1.0                         # the map's
         self.trail = []                         # where it has been, for the map
+        self.docked_iss = False                 # been aboard the station, this flight
+        self.dock_at = -1e9                     # when, by the clock on the wall
+        self.port_clear = True                  # away from the port since undocking
+        self.bumps = 0
 
     # --- what it is ---------------------------------------------------------------
     def mass(self):
         return sum(s[1] + f for s, f in zip(RK_STAGES[self.stage:], self.fuel[self.stage:]))
 
     def thrust(self):
-        """The push this instant, in newtons."""
-        if not self.lit or self.fuel[self.stage] <= 0.0 or self.state == "over":
+        """The push this instant, in newtons. Close to the station the
+        throttle works the thrusters instead of the engine: gentle enough to
+        come in to a port by."""
+        if self.fuel[self.stage] <= 0.0 or self.state in ("over", "docked"):
+            return 0.0
+        if self.rcs():
+            return self.mass() * RK_RCS * self.throttle
+        if not self.lit:
             return 0.0
         return RK_STAGES[self.stage][3] * self.throttle
+
+    def iss(self):
+        """The station from here: (metres to its port, your speed against
+        the port, along and up from its middle)."""
+        a, b = rk_iss_local(self.x, self.y, self.t)
+        px, py, pvx, pvy = rk_iss_point(RK_ISS_PORT[0], RK_ISS_PORT[1], self.t)
+        return (math.hypot(self.x - px, self.y - py),
+                math.hypot(self.vx - pvx, self.vy - pvy), a, b)
+
+    def iss_d(self):
+        sx, sy, _, _ = rk_station(self.t)
+        return math.hypot(self.x - sx, self.y - sy)
+
+    def rcs(self):
+        return self.state == "flight" and self.iss_d() < RK_RCS_RANGE
+
+    def holds(self):
+        """What h goes round: and the station's two, near it."""
+        if self.state == "flight" and self.iss_d() < RK_ISS_NEAR:
+            return RK_HOLDS + RK_ISS_HOLDS
+        return RK_HOLDS
 
     def near_moon(self):
         mx, my, _, _ = rk_moon(self.t)
@@ -43155,6 +43340,11 @@ class Spacecraft:
             self.auto = False                   # any hand on it takes it back
         if self.state == "over":
             return
+        if self.state == "docked" and what in ("over", "back", "more", "less", "full",
+                                               "cut", "hold"):
+            if hand:
+                self.say("docked - SPACE undocks", now)
+            return
         if what == "stage":
             self.stage_next(now)
         elif what in ("more", "less"):
@@ -43170,11 +43360,15 @@ class Spacecraft:
             self.spin = -1.0 if what == "over" else 1.0
             self.spin_until = now + (RK_TAP if fresh else RK_GRACE)
         elif what == "hold":
-            self.hold = RK_HOLDS[(RK_HOLDS.index(self.hold) + 1) % len(RK_HOLDS)] \
-                if self.hold in RK_HOLDS else "pro"
+            hs = self.holds()
+            self.hold = hs[(hs.index(self.hold) + 1) % len(hs)] \
+                if self.hold in hs else "pro"
             self.say({None: "hold off", "pro": "holding prograde",
-                      "retro": "holding retrograde"}[self.hold], now)
-        elif what in ("pro", "retro", "up", "aim"):
+                      "retro": "holding retrograde",
+                      "tgt": "holding on the station's port",
+                      "match": "holding against your drift from the station"
+                      }[self.hold], now)
+        elif what in ("pro", "retro", "up", "aim", "tgt", "match"):
             self.hold = what                    # the guidance computer's
         elif what == "warp+":
             if self.warp + 1 < len(RK_WARPS) and RK_WARPS[self.warp + 1] <= self.max_warp():
@@ -43205,6 +43399,8 @@ class Spacecraft:
             return 10                           # gliding down, or under the chutes
         if alt < 20000.0:
             return 10
+        if self.state == "flight" and self.iss_d() < 5000.0:
+            return 10                           # coming in to the station
         return RK_WARPS[-1]
 
     def stage_next(self, now):
@@ -43214,6 +43410,9 @@ class Spacecraft:
         if self.state == "pad":
             self.lit, self.throttle = True, 1.0
             self.say("IGNITION. And liftoff!", now)
+            return
+        if self.state == "docked":
+            self.undock(now)
             return
         if self.state == "moon":
             self.lit, self.throttle = True, 1.0
@@ -43244,6 +43443,10 @@ class Spacecraft:
         if self.auto:
             rk_autopilot(self, now)
         self._steer(dt, now)
+        if self.state == "docked":
+            self.t += dt * RK_WARPS[min(self.warp, RK_WARPS.index(self.max_warp()))]
+            self._ride()
+            return
         if self.state == "pad":
             if self.lit and self.thrust() > self.mass() * RK_G0:
                 self.state = "flight"
@@ -43284,8 +43487,15 @@ class Spacecraft:
         name, rx, ry, vx, vy, alt = self.rel()
         if self.thrust() > 0.0 or (name == "earth" and alt < RK_ATM) or alt < 3000.0:
             return 0.04
-        return max(0.04, min(60.0, 0.008 * math.hypot(rx, ry) / max(50.0,
-                                                                    math.hypot(vx, vy))))
+        h = max(0.04, min(60.0, 0.008 * math.hypot(rx, ry)
+                          / max(50.0, math.hypot(vx, vy))))
+        if name == "earth" and alt > RK_ISS_ALT - 30000.0:
+            d = self.iss_d()
+            if d < 20000.0:
+                # Near the station, short: nothing slips through its port
+                # between one step and the next.
+                h = min(h, 0.25 if d < 3000.0 else 1.0)
+        return h
 
     def _steer(self, dt, now):
         """The nose turns towards what is wanted at RK_TURN: a key held, or a
@@ -43294,7 +43504,15 @@ class Spacecraft:
             return
         if self.hold is not None:
             name, rx, ry, vx, vy, _ = self.rel()
-            if self.hold == "aim":
+            if self.hold in ("tgt", "match"):
+                px, py, pvx, pvy = rk_iss_point(RK_ISS_PORT[0], RK_ISS_PORT[1], self.t)
+                if self.hold == "tgt":
+                    want = math.atan2(py - self.y, px - self.x)
+                elif math.hypot(self.vx - pvx, self.vy - pvy) < 0.02:
+                    want = self.ang
+                else:
+                    want = math.atan2(pvy - self.vy, pvx - self.vx)
+            elif self.hold == "aim":
                 want = self.aim
             elif self.hold == "up" or math.hypot(vx, vy) < 1.0:
                 want = math.atan2(ry, rx)
@@ -43371,12 +43589,80 @@ class Spacecraft:
         mx, my, mvx, mvy = rk_moon(self.t)
         if math.hypot(self.x - mx, self.y - my) <= RK_MOON_R:
             self._touch_moon(now)
+            return
+        if alt > RK_ISS_ALT - 1000.0 and alt < RK_ISS_ALT + 1000.0:
+            self._near_station(now)
+
+    def _near_station(self, now):
+        """At the station: slow enough into its port and you are docked; into
+        the rest of it, a bump - or, fast, the end of everything."""
+        a, b = rk_iss_local(self.x, self.y, self.t)
+        if abs(a) > 300.0 or abs(b) > 300.0:
+            self.port_clear = True
+            return
+        d, rv, _, _ = self.iss()
+        if d > RK_DOCK_R * 3.0:
+            self.port_clear = True
+        if d < RK_DOCK_R and self.port_clear and rv <= RK_DOCK_V:
+            self.dock(now)
+            return
+        a0, a1, b0, b1 = RK_ISS_BODY
+        m = 2.0                                 # her own half-width
+        if not (a0 - m < a < a1 + m and b0 - m < b < b1 + m):
+            return
+        if rv > RK_BUMP_V:
+            self.end("COLLISION", "Into the station at %d metres a second. Everybody "
+                     "on the radio is being very calm about it." % int(rv), now, 0)
+            return
+        # A bump: back out the way she came, at a third of the speed.
+        self.bumps += 1
+        out = min(((a - (a0 - m), (a0 - m) - 0.05, None),
+                   ((a1 + m) - a, (a1 + m) + 0.05, None),
+                   (b - (b0 - m), None, (b0 - m) - 0.05),
+                   ((b1 + m) - b, None, (b1 + m) + 0.05)), key=lambda o: o[0])
+        na, nb = (out[1], b) if out[1] is not None else (a, out[2])
+        px, py, pvx, pvy = rk_iss_point(na, nb, self.t)
+        self.x, self.y = px, py
+        self.vx, self.vy = pvx - (self.vx - pvx) * 0.3, pvy - (self.vy - pvy) * 0.3
+        self.throttle = 0.0
+        self.say("BUMP. Gently - the whole crew felt that. %.1f m/s, and under %.1f at "
+                 "the port." % (rv, RK_DOCK_V), now)
+
+    def dock(self, now):
+        self.state = "docked"
+        self.throttle, self.hold, self.warp = 0.0, None, 0
+        self.docked_iss = True
+        self.dock_at = now
+        self.port_clear = False
+        self.view = "window"
+        self._ride()
+        self.say("CAPTURE. Hard dock. Welcome to the station.", now)
+
+    def undock(self, now):
+        """Off the port, backing away from it at a walking pace."""
+        self.state = "flight"
+        self._ride()
+        _, (px, py), _ = rk_iss_axes(self.t)
+        self.vx -= px * 0.6
+        self.vy -= py * 0.6
+        self.throttle, self.hold = 0.0, None
+        self.say("Undocked. Backing away from the station.", now)
+
+    def _ride(self):
+        """Docked: going round with the station, on its port, nose to it."""
+        px, py, pvx, pvy = rk_iss_point(RK_ISS_PORT[0] - 3.0, RK_ISS_PORT[1], self.t)
+        self.x, self.y, self.vx, self.vy = px, py, pvx, pvy
+        _, (ax, ay), _ = rk_iss_axes(self.t)
+        self.ang = math.atan2(ay, ax)
 
     def _touch_earth(self, now):
         v = math.hypot(self.vx, self.vy)
         if v <= RK_SPLASH and self.chutes == 2:
-            pay = RK_PAY[1] if self.landed_moon else RK_PAY[0] if self.reached_orbit else 0
+            pay = (RK_PAY[1] if self.landed_moon else RK_PAY[2] if self.docked_iss
+                   else RK_PAY[0] if self.reached_orbit else 0)
             words = ("Home from the Moon. The boats are already out." if self.landed_moon
+                     else "Home from the station. A boat is on its way, and the crew "
+                     "sent a postcard." if self.docked_iss
                      else "Home from orbit. A boat is on its way." if self.reached_orbit
                      else "Down in one piece. Which is something.")
             self.end("SPLASHDOWN", words, now, pay)
@@ -43430,6 +43716,9 @@ class Spacecraft:
         name, _, _, _, _, alt = self.rel()
         if self.state == "pad":
             self.end("SCRUBBED", "You climb back out. Another night.", now, 0)
+        elif self.state == "docked":
+            self.end("BROUGHT HOME", "Home in the station's lifeboat, with two of the "
+                     "crew who were due a night off. Nobody mentions the cost.", now, 0)
         elif name == "earth" and alt < RK_ATM:
             self.end("ABORT", "The escape motor pulls the capsule clear of the rocket. "
                      "Chutes, the sea, a boat.", now, 0)
@@ -43596,6 +43885,14 @@ def rk_autopilot(sc, now):
     if sc.state == "pad":
         sc.key("stage", now, False)
         return
+    if sc.state == "docked":
+        if goal == "station":
+            sc.auto = False
+            sc.say("Docked. The guidance computer hands her back to you.", now)
+        else:
+            ap["goal"] = "home"
+            sc.key("stage", now, False)        # off the port
+        return
     name, rx, ry, vx, vy, alt = sc.rel()
     r = math.hypot(rx, ry)
     up = math.atan2(ry, rx)
@@ -43668,6 +43965,10 @@ def rk_autopilot(sc, now):
         sc.throttle = 0.0
         sc.auto = False
         sc.say("In orbit. The guidance computer hands her back to you.", now)
+        return
+    if goal == "station" and name == "earth" and peri is not None and peri >= RK_ATM \
+            and not sc.landed_moon:
+        _ap_station(sc, now)
         return
     # --- on the way out: trim it, then wait --------------------------------------
     if name == "earth" and goal == "moon" and not sc.landed_moon:
@@ -43809,10 +44110,11 @@ def rk_autopilot(sc, now):
         return
     if peri is not None and peri > RK_ATM - 10000.0 and (apo is not None
                                                           and apo < RK_MOON_D * 0.3):
-        # In orbit: brake to come down.
+        # In orbit: brake to come down - on the thrusters, off the station's
+        # port, and as fast as time may go while they do it.
         _ap_aim(sc, math.atan2(vy, vx) + math.pi)
         if abs(((sc.ang - sc.aim + math.pi) % math.tau) - math.pi) < 0.05:
-            _ap_warp(sc, now, 0.0)
+            _ap_warp(sc, now, 1e9 if sc.rcs() else 0.0)
             sc.throttle = 1.0 if peri > RK_HOME_AIM else 0.0
         return
     if ap.get("trims2", 0) < 4 and alt > 1.5e6 and sc.t - ap.get("trim2_at", -1e9) > 4000.0 \
@@ -43848,16 +44150,109 @@ def vr_up(rx, ry, vx, vy):
     return rx * vx + ry * vy > 0.0
 
 
+def _ap_station(sc, now):
+    """The guidance computer's way to the station from a lower orbit: wait
+    for the window, burn up to its height to arrive a little behind it, and
+    from inside RK_ISS_CLOSE fly the last of it (_ap_close())."""
+    ap = sc.ap
+    name, rx, ry, vx, vy, alt = sc.rel()
+    if ap.get("close") or (sc.iss_d() < RK_ISS_CLOSE and alt > RK_ISS_ALT - 10000.0):
+        ap["close"] = True
+        _ap_close(sc, now)
+        return
+    _, apo, peri, tapo, tperi, e = sc.orbit()
+    _ap_aim(sc, math.atan2(vy, vx))
+    if not ap.get("up"):
+        wait, burn = rk_iss_window(sc)
+        if wait is None:
+            # As high as it is, or higher: come down under it first.
+            _ap_aim(sc, math.atan2(vy, vx) + math.pi)
+            sc.throttle = 1.0 if peri > RK_ORBIT else 0.0
+            if peri <= RK_ORBIT:
+                ap["orbit"] = True
+            return
+        if wait > 3.0 and not ap.get("burning3"):
+            sc.throttle = 0.0
+            _ap_warp(sc, now, wait - 3.0)
+            return
+        _ap_warp(sc, now, 0.0)
+        ap["burning3"] = True
+        sc.throttle = 1.0 if apo < RK_ISS_ALT - 4000.0 else 0.1
+        if apo >= RK_ISS_ALT - 100.0:
+            sc.throttle = 0.0
+            ap["up"] = sc.t
+        return
+    sc.throttle = 0.0
+    if tapo is not None and math.hypot(vx, vy) and rx * vx + ry * vy > 0.0:
+        _ap_warp(sc, now, max(0.0, tapo - 90.0))
+    else:
+        # Past the high point and still nowhere near it: the sums were out.
+        # Round again, under it, and another window.
+        ap.pop("up", None)
+        ap.pop("burning3", None)
+        _ap_aim(sc, math.atan2(vy, vx) + math.pi)
+        sc.throttle = (1.0 if peri < RK_ISS_ALT - 500.0 and apo > RK_ORBIT + 2000.0
+                       else 0.0)
+
+
+def _ap_close(sc, now):
+    """The last of the way in, against the station: wanting to close at a
+    speed that comes down with the distance - forty metres a second a long
+    way out, under half a metre a second at the port - and burning, nose to
+    it, for whatever that wants and her speed against it has not got. From
+    anywhere but behind the station, to a point behind it first, so that she
+    never crosses it. It flies itself onto the port: _near_station() docks."""
+    a, b = rk_iss_local(sc.x, sc.y, sc.t)
+    pa, pb = RK_ISS_PORT
+    side = 1.0 if b > pb else -1.0
+    gap = pa - a
+    if a < pa - 1.0 and abs(b - pb) > 0.12 * gap + 2.0:
+        # Behind it but off its line: onto the line first, a little way out,
+        # so the last of it is straight along the port's own axis.
+        ta, tb = pa - gap * 0.5, pb
+    elif a < pa - 1.0:
+        ta, tb = pa, pb                     # on its line: straight in
+    elif abs(b - pb) < 35.0:
+        ta, tb = a, pb + side * 45.0        # alongside it: out from it first
+    else:
+        ta, tb = pa - 120.0, pb + side * 45.0   # then round behind it
+    tx, ty, tvx, tvy = rk_iss_point(ta, tb, sc.t)
+    dx, dy = tx - sc.x, ty - sc.y
+    d = math.hypot(dx, dy) or 1.0
+    want = min(40.0, 0.3 + d / 40.0)
+    if (ta, tb) != (pa, pb):
+        want = min(want, 3.0 + d / 30.0)
+    ex = dx / d * want - (sc.vx - tvx)
+    ey = dy / d * want - (sc.vy - tvy)
+    err = math.hypot(ex, ey)
+    amax = max(1e-3, (RK_RCS if sc.rcs() else RK_STAGES[sc.stage][3] / sc.mass()))
+    if err < max(0.04, want * 0.1):
+        sc.throttle = 0.0
+    else:
+        _ap_aim(sc, math.atan2(ey, ex))
+        off = abs(((sc.ang - sc.aim + math.pi) % math.tau) - math.pi)
+        sc.throttle = max(0.0, min(1.0, err / amax)) if off < 0.12 else 0.0
+    # As fast as time may go - four times while burning, ten in the last
+    # kilometres - with half the time to the port in hand.
+    closing = max(0.3, (dx * (tvx - sc.vx) + dy * (tvy - sc.vy)) / -d)
+    _ap_warp(sc, now, d / closing * 0.5)
+
+
 def rk_goal(sc):
     """What the guidance computer takes it you want, from where you are when
     you hand her over."""
     name, apo, peri, tapo, tperi, e = sc.orbit()
+    if sc.state == "docked":
+        return "home"
     if sc.state == "moon" or (name == "earth" and sc.landed_moon):
         return "home"
     if name == "moon":
         return "land"
-    if name == "earth" and (apo is None or apo > RK_MOON_D * 0.3):
+    alt = sc.rel()[5]
+    if name == "earth" and alt > RK_ATM and (apo is None or apo > RK_MOON_D * 0.3):
         return "moon"
+    if not sc.docked_iss:
+        return "station"                    # the pad, a climb, an orbit: to the station
     if sc.reached_orbit:
         return "home"
     return "orbit"
@@ -43944,13 +44339,15 @@ def _rk_moon_surface(px, py, pz, dist, now):
     return ("#" if lvl == 2 and m & 1 else ":" if lvl else "."), (MOON_DIM, MOON, MOON)[lvl]
 
 
-def rk_scene(ch, co, width, rows, cam, fwd, up, t, now):
+def rk_scene(ch, co, width, rows, cam, fwd, up, t, now, spans=None):
     """The world from wherever the camera is, out to the stars: every cell a
     ray, tried against the Earth and the Moon as spheres; what it hits drawn
     by _rk_earth() or _rk_moon_surface(), what it misses the sky - the
     atmosphere's blue edge round the Earth, the sun, the stars. Worked out
     row by row with what does not change across a row or down a column
-    taken out, or at 300 columns it is too slow."""
+    taken out, or at 300 columns it is too slow. `spans`, if given, is the
+    columns of each row to draw, (first, last + 1) or None: the cupola's
+    windows, and nothing of the inside round them."""
     right = _rk_cross(up, fwd)
     cx = (width - 1) / 2.0
     hz = rows / 2.0
@@ -43973,9 +44370,11 @@ def rk_scene(ch, co, width, rows, cam, fwd, up, t, now):
                up[0] * RK_SUN[0] + up[1] * RK_SUN[1] + up[2] * RK_SUN[2])
     glow = _deep_colour(("cold", 3))
     for y in range(rows):
+        if spans is not None and spans[y] is None:
+            continue
         vy = (hz - y) / fy
         chy, coy = ch[y], co[y]
-        for x in range(width):
+        for x in (range(width) if spans is None else range(*spans[y])):
             vx = sx_[x]
             a = 1.0 + vx * vx + vy * vy
             best = None
@@ -44023,6 +44422,408 @@ def rk_scene(ch, co, width, rows, cam, fwd, up, t, now):
                 chy[x], coy[x] = ("*" if m & 256 else "."), (STAR if m & 512 else STAR_DIM)
 
 
+# The station, as it is built: boxes, along it (a), up (b) and out of the
+# plane (c), in metres from its middle. The truss goes across the way it goes,
+# out of the plane, with two arrays at each end, a wing up and a wing down;
+# white radiators off it; the modules in a line under it along the way it
+# goes - the labs forward, the old segment aft with its own two small arrays,
+# two more off the sides - and a port at each end, yours the one at the back.
+ISS_PARTS = [("truss", -2.0, 2.0, -1.5, 1.5, -54.0, 54.0)]
+for _side in (-1.0, 1.0):
+    for _cc in (35.0, 48.5):
+        for _b0, _b1 in ((2.5, 33.0), (-33.0, -2.5)):
+            ISS_PARTS.append(("array", -0.25, 0.25, _b0, _b1,
+                              min(_side * (_cc - 5.5), _side * (_cc + 5.5)),
+                              max(_side * (_cc - 5.5), _side * (_cc + 5.5))))
+    ISS_PARTS.append(("radiator", 3.0, 17.0, -0.2, 0.2,
+                      min(_side * 8.5, _side * 15.5), max(_side * 8.5, _side * 15.5)))
+    ISS_PARTS.append(("module", 14.0, 20.0, -6.0, -2.0,
+                      min(_side * 2.2, _side * 10.0), max(_side * 2.2, _side * 10.0)))
+    ISS_PARTS.append(("array2", -30.3, -29.7, -6.5, -1.5,
+                      min(_side * 2.0, _side * 14.0), max(_side * 2.0, _side * 14.0)))
+ISS_PARTS += [("module", 2.0, 26.0, -6.2, -1.8, -2.2, 2.2),
+              ("module", -40.0, -2.0, -6.0, -2.0, -2.0, 2.0),
+              ("port", 26.0, 29.0, -5.3, -2.7, -1.3, 1.3),
+              ("port", -43.5, -40.0, -5.3, -2.7, -1.3, 1.3),
+              ("cupola", 8.0, 11.0, -7.5, -6.2, -1.5, 1.5)]
+ISS_CRAFT = ("craft", -51.0, -43.5, -5.9, -2.1, -1.9, 1.9)   # yours, docked
+ISS_LIGHTS = [((0.0, 0.0, -54.5), "red"), ((0.0, 0.0, 54.5), "green"),
+              ((-43.6, -2.0, -1.6), "dock"), ((-43.6, -2.0, 1.6), "dock"),
+              ((29.2, -4.0, 0.0), "strobe"), ((-40.0, -1.6, 0.0), "strobe")]
+
+
+def rk_sunlit(x, y, z=0.0):
+    """Is a point out of the Earth's shadow."""
+    along = x * RK_SUN[0] + y * RK_SUN[1] + z * RK_SUN[2]
+    if along > 0.0:
+        return True
+    return x * x + y * y + z * z - along * along > (RK_R + 15000.0) ** 2
+
+
+def rk_draw_station(ch, co, width, rows, cam, fwd, up, t, now, craft=False,
+                    marker=True):
+    """The station in the picture rk_scene() made, from wherever the camera
+    is: every cell over one of its boxes a ray, tried against the boxes in
+    the station's own frame (a slab test), nearest wins. Lit by the sun, or
+    dark in the Earth's shadow but for its lights - the red and green at the
+    ends of the truss, a strobe, and the two by your port. Far off it is one
+    steady light with brackets round it and how far, so it can be found."""
+    right = _rk_cross(up, fwd)
+    cx, hz = (width - 1) / 2.0, rows / 2.0
+    fx = cx / PLANE
+    fy = fx * 0.5
+    (sx_, sy_), (pax, pay), (pux, puy) = rk_iss_axes(t)
+    P, U, N = (pax, pay, 0.0), (pux, puy, 0.0), (0.0, 0.0, 1.0)
+    rel = (cam[0] - sx_, cam[1] - sy_, cam[2])
+
+    def dot(a_, b_):
+        return a_[0] * b_[0] + a_[1] * b_[1] + a_[2] * b_[2]
+
+    L = (dot(rel, P), dot(rel, U), dot(rel, N))
+    Fl = (dot(fwd, P), dot(fwd, U), dot(fwd, N))
+    Rl = (dot(right, P), dot(right, U), dot(right, N))
+    Ul = (dot(up, P), dot(up, U), dot(up, N))
+    lit = rk_sunlit(sx_, sy_)
+    Sl = (dot(RK_SUN, P), dot(RK_SUN, U), dot(RK_SUN, N))
+
+    def project(a, b, c):
+        d_ = (a - L[0], b - L[1], c - L[2])
+        depth = d_[0] * Fl[0] + d_[1] * Fl[1] + d_[2] * Fl[2]
+        if depth < 0.5:
+            return None
+        return (cx + (d_[0] * Rl[0] + d_[1] * Rl[1] + d_[2] * Rl[2]) / depth * fx,
+                hz - (d_[0] * Ul[0] + d_[1] * Ul[1] + d_[2] * Ul[2]) / depth * fy,
+                depth)
+
+    mid = project(0.0, 0.0, 0.0)
+    dist = math.sqrt(L[0] ** 2 + L[1] ** 2 + L[2] ** 2)
+    # Round the far side of the Earth from here: none of it shows.
+    ex_, ey_, ez_ = sx_ - cam[0], sy_ - cam[1], -cam[2]
+    q_ = -(cam[0] * ex_ + cam[1] * ey_ + cam[2] * ez_) / max(1.0, ex_ * ex_ + ey_ * ey_
+                                                            + ez_ * ez_)
+    if 0.0 < q_ < 1.0 and ((cam[0] + ex_ * q_) ** 2 + (cam[1] + ey_ * q_) ** 2
+                           + (cam[2] + ez_ * q_) ** 2) < RK_R * RK_R:
+        return
+    if mid is not None and 110.0 * fx / max(1.0, mid[2]) < 3.0:
+        # Too far to be anything but a light - steady, not blinking: it is
+        # the sun on it, or in the Earth's shadow nearly nothing.
+        x_, y_ = int(round(mid[0])), int(round(mid[1]))
+        if 0 <= y_ < rows and 0 <= x_ < width:
+            ch[y_][x_], co[y_][x_] = ("*", STAR) if lit else ("+", CONCRETE)
+            if marker:
+                for dx_, g_ in ((-2, "["), (2, "]")):
+                    if 0 <= x_ + dx_ < width:
+                        ch[y_][x_ + dx_], co[y_][x_ + dx_] = g_, GOLD_DIM
+                _text(ch, co, min(rows - 1, y_ + 1), max(0, x_ - 5),
+                      "ISS " + _rk_km(dist), GOLD_DIM)
+        return
+    parts = ISS_PARTS + ([ISS_CRAFT] if craft else [])
+    zbuf = {}
+    white = SNOW | curses.A_REVERSE
+    blue = (_deep_colour(("cold", 2)), _deep_colour(("cold", 0)))
+    for kind, a0, a1, b0, b1, c0, c1 in parts:
+        # Nothing thinner than a row where it is: a truss three metres thick
+        # a hundred and fifty off fell between the rays and was not there.
+        cen = project((a0 + a1) * 0.5, (b0 + b1) * 0.5, (c0 + c1) * 0.5)
+        if cen is not None:
+            least = cen[2] / fy * 0.9
+            if a1 - a0 < least:
+                a0, a1 = (a0 + a1 - least) * 0.5, (a0 + a1 + least) * 0.5
+            if b1 - b0 < least:
+                b0, b1 = (b0 + b1 - least) * 0.5, (b0 + b1 + least) * 0.5
+            if c1 - c0 < least:
+                c0, c1 = (c0 + c1 - least) * 0.5, (c0 + c1 + least) * 0.5
+        corners = [project(a, b, c) for a in (a0, a1) for b in (b0, b1)
+                   for c in (c0, c1)]
+        if any(p_ is None for p_ in corners):
+            if all(p_ is None for p_ in corners):
+                continue
+            x_lo, x_hi, y_lo, y_hi = 0, width - 1, 0, rows - 1
+        else:
+            x_lo = max(0, int(min(p_[0] for p_ in corners)) - 1)
+            x_hi = min(width - 1, int(max(p_[0] for p_ in corners)) + 1)
+            y_lo = max(0, int(min(p_[1] for p_ in corners)) - 1)
+            y_hi = min(rows - 1, int(max(p_[1] for p_ in corners)) + 1)
+        if x_lo > x_hi or y_lo > y_hi:
+            continue
+        lo, hi = (a0, b0, c0), (a1, b1, c1)
+        cc_ = (c0 + c1) * 0.5
+        for y in range(y_lo, y_hi + 1):
+            vy = (hz - y) / fy
+            base = (Fl[0] + vy * Ul[0], Fl[1] + vy * Ul[1], Fl[2] + vy * Ul[2])
+            chy, coy = ch[y], co[y]
+            for x in range(x_lo, x_hi + 1):
+                vx = (x - cx) / fx
+                dl = (base[0] + vx * Rl[0], base[1] + vx * Rl[1], base[2] + vx * Rl[2])
+                tmin, tmax, axis = 0.0, 1e18, -1
+                for i in (0, 1, 2):
+                    di = dl[i]
+                    if -1e-12 < di < 1e-12:
+                        if L[i] < lo[i] or L[i] > hi[i]:
+                            tmin = 1e19
+                            break
+                        continue
+                    t1, t2 = (lo[i] - L[i]) / di, (hi[i] - L[i]) / di
+                    if t1 > t2:
+                        t1, t2 = t2, t1
+                    if t1 > tmin:
+                        tmin, axis = t1, i
+                    if t2 < tmax:
+                        tmax = t2
+                    if tmin > tmax:
+                        break
+                if tmin > tmax or axis < 0 or tmin >= zbuf.get((y, x), 1e18):
+                    continue
+                zbuf[(y, x)] = tmin
+                ha, hb, hc = (L[0] + dl[0] * tmin, L[1] + dl[1] * tmin,
+                              L[2] + dl[2] * tmin)
+                g = tmin / fx                       # metres a cell, about
+                # The arrays turn to follow the sun: lit whenever it is on the
+                # station. The rest by which way the face it shows you faces.
+                sun = lit and (kind in ("array", "array2", "truss")
+                               or (-1.0 if dl[axis] > 0.0 else 1.0) * Sl[axis] > -0.15)
+                if kind in ("array", "array2"):
+                    if axis != 0:
+                        glyph, attr = ("|" if axis == 2 else "-"), CONCRETE
+                    elif abs(hc - cc_) < max(0.45, g * 0.5):
+                        glyph, attr = "|", CURB if sun else CONCRETE
+                    elif g < 1.6 and abs(hb) % 2.4 < max(0.3, g * 0.55):
+                        glyph, attr = "-", GOLD_DIM if kind == "array" else blue[1]
+                    elif kind == "array":
+                        glyph, attr = ("#", GOLD) if sun else (":", GOLD_DIM)
+                    else:
+                        glyph, attr = ("#", blue[0]) if sun else (":", blue[1])
+                elif kind == "truss":
+                    if g > 1.4:
+                        glyph = "="
+                    else:
+                        along = hc if axis != 2 else hb
+                        glyph = "|" if along % 3.0 < max(0.4, g) else (
+                            "X" if g < 0.5 else "x")
+                    attr = CURB if sun else CONCRETE
+                elif kind == "radiator":
+                    glyph, attr = ("=", SNOW) if sun else (":", CONCRETE)
+                elif kind == "port" and axis == 0:
+                    r_ = math.hypot(hb + 4.0, hc)
+                    if r_ < max(0.3, g * 0.6):
+                        glyph, attr = "+", ROU_GREEN    # the target, dead centre
+                    elif min(abs(hb + 4.0), abs(hc)) < max(0.12, g * 0.4):
+                        glyph = "-" if abs(hb + 4.0) < abs(hc) else "|"
+                        attr = ROU_GREEN
+                    else:
+                        glyph, attr = "o", CURB
+                elif kind == "cupola":
+                    glyph, attr = ("o" if axis == 1 else "="), CURB
+                else:
+                    # A module, or yours: white in the sun, grey in the shade,
+                    # a dark band at each join, the odd lit window.
+                    along = ha if axis != 0 else hc * 3.0
+                    if (g < 2.0 and along % 6.0 < max(0.35, g * 0.6)
+                            and kind == "module"):
+                        glyph, attr = "=", CONCRETE
+                    elif kind == "module" and axis != 0 and _mix(
+                            int(ha * 0.8), int((hb + hc) * 0.9), 7301) % 23 == 0:
+                        glyph, attr = "o", GOLD
+                    elif sun:
+                        glyph, attr = " ", white
+                    else:
+                        glyph, attr = "#", CONCRETE
+                chy[x], coy[x] = glyph, attr
+    # Its lights, where nothing nearer stands in front of them.
+    blink = now % 1.6 < 0.14
+    for (a, b, c), what in ISS_LIGHTS:
+        p_ = project(a, b, c)
+        if p_ is None:
+            continue
+        x_, y_ = int(round(p_[0])), int(round(p_[1]))
+        if (not (0 <= y_ < rows and 0 <= x_ < width)
+                or zbuf.get((y_, x_), 1e18) < p_[2] - 1.0):
+            continue
+        if what == "strobe" and not blink:
+            continue
+        ch[y_][x_], co[y_][x_] = {"red": ("*", ROU_RED), "green": ("*", ROU_GREEN),
+                                  "dock": ("*", GOLD), "strobe": ("*", SNOW)}[what]
+
+
+def rk_iss_camera(sc, now):
+    """Outside, docked: a camera going slowly to and fro round the station,
+    over it and back from it, the Earth under it all."""
+    (sx_, sy_), (pax, pay), (pux, puy) = rk_iss_axes(sc.t)
+    swing = 0.75 + 0.6 * math.sin(now * 0.05)
+    la, lb, lc = -170.0 * math.cos(swing), 45.0, 170.0 * math.sin(swing)
+    cam = (sx_ + la * pax + lb * pux, sy_ + la * pay + lb * puy, lc)
+    aim = (sx_ - 12.0 * pax - 3.0 * pux, sy_ - 12.0 * pay - 3.0 * puy, 0.0)
+    fwd = _rk_unit((aim[0] - cam[0], aim[1] - cam[1], aim[2] - cam[2]))
+    u = (pux, puy, 0.0)
+    d = u[0] * fwd[0] + u[1] * fwd[1]
+    return cam, fwd, _rk_unit((u[0] - d * fwd[0], u[1] - d * fwd[1], -d * fwd[2]))
+
+
+# Aboard: the cupola, looking down at the Earth, and the crew.
+ISS_CREW = [
+    ["  .-.  ", " (o o) ", "\\ )=( /", " \\|_|/ ", "  / \\  "],
+    ["  .-.  ", " (o o) ", "  )=(  ", " /|_|\\ ", " _/ \\_ "],
+]
+ISS_TALK = [
+    "Welcome aboard. Mind your head. And your feet. And everybody else's.",
+    "Coffee comes in a bag. You get used to it. No you don't.",
+    "Forty-three sunrises a day up here. It's a small planet.",
+    "Don't let go of anything you want to see again.",
+    "Mission control says hello. Mission control always says hello.",
+    "That pen has been going round the cupola since March.",
+]
+ISS_CITY = [
+    "There - that line of light along the coast. That's your city.",
+    "The bright smudge inland is the Strip. You can see it from here. Of course you "
+    "can.",
+    "Somewhere down there an old man is looking up through a telescope.",
+]
+ISS_DAY = [
+    "Daylight. It's always daytime somewhere. Just never down there.",
+    "Blue, isn't it. Nobody tells you how blue.",
+]
+
+
+def iss_talk(sc, now):
+    """What the crew are saying: about the city when it is going by under
+    you, about the day when the sun is on the station."""
+    a = math.atan2(sc.y, sc.x)
+    if abs((a - math.pi / 2 + math.pi) % math.tau - math.pi) < 0.12:
+        lines = ISS_CITY
+    elif rk_sunlit(sc.x, sc.y):
+        lines = ISS_DAY
+    else:
+        lines = ISS_TALK
+    return lines[int((now - sc.dock_at) / 7.0) % len(lines)]
+
+
+_cupola_cache = {}
+
+
+def _cupola_shape(width, rows):
+    """What each cell of the cupola is at this size, worked out once: 0 a
+    window, -1 the dark inside, or the number of a look in render_aboard()'s
+    list - the frame round the middle window, the frame between two, the
+    rim, and the inside's seams, handrails and lights - and each row's span
+    of windows, for rk_scene(). Every cell is a few sums of trig, and every
+    frame at 300 columns it was half the frame. (shape, spans)"""
+    got = _cupola_cache.get((width, rows))
+    if got is not None:
+        return got
+    cx, cy = (width - 1) / 2.0, (rows - 1) / 2.0
+    R = max(4.0, min(cy - 1.5, width / 4.0 - 2.0))
+    Rc = R * 0.42
+    fr = max(0.7, R * 0.06)
+    sixth = math.pi / 3.0
+    shape = []
+    for y in range(rows):
+        row = []
+        for x in range(width):
+            dx_, dy_ = (x - cx) / 2.0, y - cy
+            r = math.hypot(dx_, dy_)
+            # Turned a twelfth, so that the frame between two windows is
+            # never level: a level one is two rows of solid frame across.
+            th = (math.atan2(dy_, dx_) + sixth / 2.0) % sixth - sixth / 2.0
+            hexr = r * math.cos(abs(th) - sixth / 2.0)
+            if r < Rc:
+                n = 0
+            elif r < Rc + fr:
+                n = 1
+            elif hexr < R:
+                # From a corner of the hexagon in to the round window.
+                n = 2 if r * math.sin(sixth / 2.0 - abs(th)) < fr * 0.8 else 0
+            elif hexr < R + fr * 1.6:
+                n = 3
+            else:
+                # The inside, in the dark: the seams of its panels faint, a
+                # handrail here and there, the odd little light.
+                m = _mix(x // 14, y // 5, 7311)
+                if y % 5 == 0 and x % 14 == 0:
+                    n = 6
+                elif y % 5 == 0 and x % 2 == 0:
+                    n = 4
+                elif x % 14 == 0 and y % 2:
+                    n = 5
+                elif m % 5 == 0 and y % 5 == 2 and 3 <= x % 14 <= 10:
+                    n = 7 if 4 <= x % 14 <= 9 else 8
+                elif m % 7 == 1 and y % 5 == 3 and x % 14 == 7:
+                    n = 9
+                else:
+                    n = -1
+            row.append(n)
+        shape.append(row)
+    spans = []
+    for row in shape:
+        xs = [x for x, n in enumerate(row) if n == 0]
+        spans.append((xs[0], xs[-1] + 1) if xs else None)
+    if len(_cupola_cache) > 8:
+        _cupola_cache.clear()
+    _cupola_cache[(width, rows)] = shape, spans
+    return shape, spans
+
+
+def render_aboard(sc, ch, co, width, rows, now, k):
+    """Aboard the station, in the cupola: its seven windows - the round one
+    in the middle and six round it - and through them the Earth straight
+    down, the way it goes up the window; the inside round it, handrails and
+    panels; the crew floating either side, and what they are saying."""
+    cam = (sc.x, sc.y, 0.0)
+    _, (pax, pay), (pux, puy) = rk_iss_axes(sc.t)
+    view_ch = [[" "] * width for _ in range(rows)]
+    view_co = [[0] * width for _ in range(rows)]
+    shape, spans = _cupola_shape(width, rows)
+    rk_scene(view_ch, view_co, width, rows, cam, (-pux, -puy, 0.0), (pax, pay, 0.0),
+             sc.t, now, spans)
+    cx, cy = (width - 1) / 2.0, (rows - 1) / 2.0
+    R = max(4.0, min(cy - 1.5, width / 4.0 - 2.0))
+    looks = (None, ("o", CURB), ("#", CONCRETE), ("#", CURB), (".", HAZE), (":", HAZE),
+             ("+", CONCRETE), ("=", _deep_colour(("cold", 1))),
+             ("|", _deep_colour(("cold", 1))), ("o", GOLD_DIM))
+    for y in range(rows):
+        chy, coy, vch, vco, row = ch[y], co[y], view_ch[y], view_co[y], shape[y]
+        for x in range(width):
+            n = row[x]
+            if n == 0:
+                chy[x], coy[x] = vch[x], vco[x]
+            elif n < 0:
+                chy[x], coy[x] = " ", 0
+            else:
+                chy[x], coy[x] = looks[n]
+    # The crew, floating either side of it, bobbing.
+    for n, side in enumerate((-1, 1)):
+        art = ISS_CREW[(int(now / 3.0) + n) % 2]
+        aw, ah = len(art[0]) * k, len(art) * k
+        x0 = int(cx + side * (R * 2.0 + 6 + aw // 2)) - aw // 2
+        y0 = int(cy - ah / 2.0 + math.sin(now * 0.7 + n * 2.0) * 1.5)
+        if x0 < 0 or x0 + aw >= width:
+            continue
+        for yy in range(max(0, y0 - 1), min(rows, y0 + ah + 1)):
+            for xx in range(max(0, x0 - 1), min(width, x0 + aw + 1)):
+                ch[yy][xx], co[yy][xx] = " ", 0
+        g_ = [list(line) for line in art]
+        c_ = [[SNOW] * len(line) for line in art]
+        _blow_up(ch, co, x0, y0, g_, c_, k)
+    # A pen, going round.
+    a_ = now * 0.2
+    px_ = int(cx + math.cos(a_) * (R * 2.0 + 3))
+    py_ = int(cy + math.sin(a_) * (R + 1.5))
+    if 0 <= py_ < rows and 0 <= px_ < width - 2:
+        _text(ch, co, py_, px_, "=>", GOLD)
+    _iss_label(ch, co, 1, int(cx), " CUPOLA  -  please do not tap on the glass ", HUD)
+    _iss_label(ch, co, rows - 2, int(cx), ' "' + iss_talk(sc, now) + '" ', HUD)
+
+
+def _iss_label(ch, co, y, mid, words, attr):
+    """Words on a clear strip of their own, centred on column mid: _text()
+    leaves what is under a space, and the frame showed between the words."""
+    width = len(ch[0])
+    words = words[:width]
+    x0 = max(0, mid - len(words) // 2)
+    for n, c in enumerate(words):
+        if 0 <= y < len(ch) and 0 <= x0 + n < width:
+            ch[y][x0 + n], co[y][x0 + n] = c, attr
+
+
 def rk_world(sc):
     """Where the capsule is in the city's own units, for the window low down:
     east of the pad by however far round the Earth she has gone."""
@@ -44040,6 +44841,21 @@ def rk_camera(sc):
     cam = (sc.x, sc.y, 0.0)
     name, rx, ry, vx, vy, alt = sc.rel()
     r = math.hypot(rx, ry)
+    if sc.state == "flight" and name == "earth" and sc.iss_d() < RK_ISS_LOOK:
+        # Near the station the window is on it - on its port, to come in by.
+        px, py, _, _ = rk_iss_point(RK_ISS_PORT[0], RK_ISS_PORT[1], sc.t)
+        if math.hypot(px - sc.x, py - sc.y) > 1.0:
+            f = _rk_unit((px - sc.x, py - sc.y, 0.0))
+        else:
+            _, (pax, pay), _ = rk_iss_axes(sc.t)
+            f = (pax, pay, 0.0)
+        u = (rx / r, ry / r, 0.0)
+        d = u[0] * f[0] + u[1] * f[1]
+        if abs(d) > 0.97:
+            u = (0.0, 0.0, 1.0)             # straight up or down at it
+        else:
+            u = _rk_unit((u[0] - d * f[0], u[1] - d * f[1], 0.0))
+        return cam, f, u
     if name == "earth" and alt < RK_MOON_D * 0.15:
         up = (rx / r, ry / r, 0.0)
         fwd = (-up[1], up[0], 0.0)                  # west: back at the land
@@ -44205,6 +45021,13 @@ def rk_map(ch, co, width, rows, sc, now):
                 ".", _deep_colour(("cold", 0)))
     if name == "earth":
         put(0.0, RK_R, "^", GOLD)                      # home: the space centre
+        if not far:
+            for n in range(240):
+                a = n / 240.0 * math.tau
+                put(math.cos(a) * RK_ISS_R, math.sin(a) * RK_ISS_R, ".", HAZE)
+        ix, iy, _, _ = rk_station(sc.t)
+        col, row = put(ix, iy, "+", STAR)
+        _text(ch, co, row, col + 2, "ISS", STAR)
     mx, my, _, _ = rk_moon(sc.t)
     if far:
         for n in range(180):
@@ -44266,6 +45089,20 @@ def _rk_km(m):
     return "%.1f km" % (m / 1000.0) if abs(m) < 1.0e6 else "{:,} km".format(int(m / 1000.0))
 
 
+def _rk_m(m):
+    """Metres close in, kilometres further: for the station."""
+    return "%d m" % int(m) if m < 2000.0 else _rk_km(m)
+
+
+def rk_closing(sc):
+    """How fast she is closing on the station's port, metres a second:
+    + closing, - opening."""
+    px, py, pvx, pvy = rk_iss_point(RK_ISS_PORT[0], RK_ISS_PORT[1], sc.t)
+    dx, dy = px - sc.x, py - sc.y
+    d = math.hypot(dx, dy) or 1.0
+    return (dx * (sc.vx - pvx) + dy * (sc.vy - pvy)) / d
+
+
 def rk_advice(sc, now):
     """What mission control is saying now, from where you are and what you
     are doing - and the things it says once, as they happen."""
@@ -44274,7 +45111,11 @@ def rk_advice(sc, now):
     if sc.auto:
         return "The guidance computer is flying her. Any key of yours takes her back."
     if sc.state == "pad":
-        return "Go for launch. SPACE lights the engines."
+        return ("Go for launch. SPACE lights the engines. The station is going over - "
+                "p, and the guidance computer takes her up to it.")
+    if sc.state == "docked":
+        return ("Docked at the station. v looks outside, > speeds the Earth by. SPACE "
+                "undocks - then p brings her home.")
     if sc.state == "moon":
         down = now - sc.moon_at
         for n, line in enumerate(RK_MOON_CALLS):
@@ -44320,6 +45161,8 @@ def rk_advice(sc, now):
         if peri is not None and peri >= RK_ATM and apo is not None and apo < RK_MOON_D * 0.3:
             if not sc.landed_moon:
                 sc.call("orbit", "ORBIT. You are in space - and you are going round.", now)
+                if not sc.docked_iss:
+                    return rk_iss_advice(sc, now)
                 if burning:
                     return "Periapsis %s, apoapsis %s." % (_rk_km(peri), _rk_km(apo))
                 wait, burn = rk_tli(sc)
@@ -44376,6 +45219,54 @@ def rk_advice(sc, now):
             "periapsis under the ground. Or home: prograde, out of its sphere.")
 
 
+def rk_iss_advice(sc, now):
+    """Mission control, on the way to the station: its window, the burn up to
+    it, and the last of it in to the port."""
+    d, rv, a, b = sc.iss()
+    c = rk_closing(sc)
+    name, rx, ry, vx, vy, alt = sc.rel()
+    _, apo, peri, tapo, tperi, e = sc.orbit()
+    if d < RK_RCS_RANGE:
+        sc.call("rcs", "The thrusters have her now. Gently does it.", now)
+        if d < 60.0:
+            if rv > RK_DOCK_V:
+                return ("The port, %d m - and %.1f m/s against it: too fast. h for "
+                        "MATCH, a tap of W, then c." % (d, rv))
+            return "The port, %d m, %.1f m/s. Steady. Under %.1f and you're in." % (
+                d, rv, RK_DOCK_V)
+        if c > 0.0 and rv > 1.5 and d / max(c, 0.1) < 40.0:
+            return ("Slow down - h for MATCH, W, then c: %.1f m/s with %d m to go." % (
+                rv, d))
+        return ("Station %d m, closing at %.1f m/s. h for TARGET and a tap of W to "
+                "close, MATCH and W to stop. Under %.1f at the port." % (
+                    d, c, RK_DOCK_V))
+    if d < RK_ISS_CLOSE:
+        sc.call("close", "There she is. The station.", now)
+        return ("The station: %s, closing at %d m/s. h for TARGET and W to close in, "
+                "MATCH and W to slow. Under 10 m/s by the last kilometre." % (
+                    _rk_km(d), c))
+    if apo is not None and apo >= RK_ISS_ALT - 3000.0 and peri < RK_ISS_ALT - 3000.0:
+        if rx * vx + ry * vy > 0.0 and tapo is not None:
+            return ("On the way up to the station: apoapsis in %s, and it should be a "
+                    "few kilometres off then. > to warp." % _rk_clock(tapo))
+        return ("Missed it. Retrograde (h) at apoapsis, back down to %d km, and the "
+                "next window." % (RK_ORBIT // 1000))
+    wait, burn = rk_iss_window(sc)
+    if wait is None:
+        return ("Higher than the station: h for retrograde, burn down under it, then "
+                "its window.")
+    r = math.hypot(sc.x, sc.y)
+    syn = math.tau / (math.sqrt(RK_MU / r ** 3) - RK_ISS_W)
+    if wait < 20.0 or wait > syn - burn - 10.0:
+        return ("The station's window is open: h for prograde, W, and burn till "
+                "apoapsis is %d km. Or p." % (RK_ISS_ALT // 1000))
+    sx, sy, _, _ = rk_station(sc.t)
+    ahead = (math.atan2(sc.y, sc.x) - math.atan2(sy, sx)) % math.tau * RK_ISS_R
+    return ("In orbit. The station is %s ahead and higher up; its window opens in %s. "
+            "> to warp, or p and the guidance computer takes her there." % (
+                _rk_km(ahead), _rk_clock(wait)))
+
+
 def rk_dash(ch, co, sc, width, height, top, k, now):
     """The panel under the window: how high and how fast, the orbit's high and
     low points and the time to them, the stage and its fuel, the throttle,
@@ -44392,13 +45283,19 @@ def rk_dash(ch, co, sc, width, height, top, k, now):
     s = RK_STAGES[sc.stage]
     frac = sc.fuel[sc.stage] / s[2]
     bar = "[" + "#" * int(round(frac * 10)) + "-" * (10 - int(round(frac * 10))) + "]"
+    iss_, iss_close = None, 0.0
+    if sc.state == "flight" and name == "earth" and sc.iss_d() < RK_ISS_NEAR:
+        iss_ = sc.iss()
+        iss_close = rk_closing(sc)
     left = ["ALT %s" % _rk_km(alt) if alt >= 10000 else "ALT %d m" % int(alt),
             "SPD %d m/s" % int(speed), "V/S %+d m/s" % int(vr),
             "MET %s" % _rk_clock(sc.t)]
     mid = ["APO %s%s" % (_rk_km(apo), "  in %s" % _rk_clock(tapo) if tapo is not None
                          and apo is not None and tapo < 99999 else ""),
            "PERI %s" % _rk_km(peri),
-           ("ABOUT THE MOON" if name == "moon" else "ABOUT THE EARTH"),
+           ("DOCKED AT THE STATION" if sc.state == "docked" else
+            "ISS %s  %+.1f m/s" % (_rk_m(iss_[0]), -iss_close) if iss_ is not None else
+            "ABOUT THE MOON" if name == "moon" else "ABOUT THE EARTH"),
            "Q %d kPa" % int(sc.q / 1000) if sc.q > 500 else
            ("HEAT %d%%" % int(sc.heat * 100) if sc.heat > 0.01 else "")]
     tgt = rk_pitch_target(alt) if name == "earth" and not sc.reached_orbit else None
@@ -44406,7 +45303,8 @@ def rk_dash(ch, co, sc, width, height, top, k, now):
              "THR %3d%%   PITCH %+d%s" % (int(sc.throttle * 100), int(sc.pitch()),
                                           " (AIM %d)" % tgt if tgt is not None else ""),
              "HOLD %s   WARP x%d%s" % ({None: "OFF", "pro": "PROGRADE", "retro": "RETRO",
-                                       "up": "UP", "aim": "GUIDED"}[sc.hold],
+                                       "up": "UP", "aim": "GUIDED", "tgt": "TARGET",
+                                       "match": "MATCH"}[sc.hold],
                                       RK_WARPS[sc.warp], "   AUTO" if sc.auto else ""),
              "CHUTES %s" % ("", "ARMED", "OPEN")[sc.chutes] if sc.chutes else ""]
     if k > 1:
@@ -44574,11 +45472,21 @@ def render_spaceflight(sc, width, height, now):
             pr = v.project(wx, walt + 1.2, wz)
             if pr is not None:
                 rk_draw_rocket(ch, co, pr[0], pr[1], v.fy / pr[2], sc, now, top)
+        elif sc.state == "docked" and sc.view == "window":
+            render_aboard(sc, ch, co, width, top, now, k)
+        elif sc.state == "docked":
+            cam, fwd, up = rk_iss_camera(sc, now)
+            rk_scene(ch, co, width, top, cam, fwd, up, sc.t, now)
+            rk_draw_station(ch, co, width, top, cam, fwd, up, sc.t, now, craft=True,
+                            marker=False)
         elif sc.view == "window":
             cam, fwd, up = rk_camera(sc)
             rk_scene(ch, co, width, top, cam, fwd, up, sc.t, now)
             if sc.state == "moon" or (name == "moon" and alt < 400.0):
                 rk_moon_props(ch, co, top, cam, fwd, up, sc, now)
+            elif (name == "earth" and sc.state != "over"
+                  and sc.iss_d() < 4.0 * RK_ISS_NEAR):
+                rk_draw_station(ch, co, width, top, cam, fwd, up, sc.t, now)
         else:
             # Beside her, near enough that what is left of her is a good part
             # of the picture, a little over and looking down past her.
@@ -44592,6 +45500,9 @@ def render_spaceflight(sc, width, height, now):
             upv = (math.cos(dip) * up[0], math.cos(dip) * up[1], math.sin(dip))
             cam = (sc.x - fwd[0] * back, sc.y - fwd[1] * back, -fwd[2] * back)
             rk_scene(ch, co, width, top, cam, fwd, upv, sc.t, now)
+            if name == "earth" and sc.iss_d() < RK_ISS_NEAR:
+                rk_draw_station(ch, co, width, top, cam, fwd, upv, sc.t, now,
+                                marker=False)
             # She is `back` straight ahead: the middle of the picture, her
             # middle there - so her foot half her length back along her.
             kk = fx * 0.5 / back
@@ -44600,7 +45511,7 @@ def render_spaceflight(sc, width, height, now):
             ay_ = nx_ * up[0] + ny_ * up[1]
             rk_draw_rocket(ch, co, (width - 1) / 2.0 - ax_ * length * 0.5 * 2.0 * kk,
                            top / 2.0 + ay_ * length * 0.5 * kk, kk, sc, now, top)
-        if sc.view == "window" and not small:
+        if sc.view == "window" and not small and sc.state != "docked":
             # The window's frame: the capsule's, rounded at the corners.
             for y in range(top):
                 for x in (0, width - 1):
@@ -51661,7 +52572,7 @@ def main(stdscr):
             hud = TACKLE_HUD % shop["at"]["name"].lower()
         elif street and rocket is not None:
             ch, co, v = render_spaceflight(rocket, width, height, now)
-            hud = RK_HUD % RK_NAME
+            hud = RK_DOCK_HUD if rocket.state == "docked" else RK_HUD % RK_NAME
         elif street and sub is not None:
             ch, co, v = render_sub(sub, width, height, now)
             hud = SUB_HUD % (SUB_NAME.lower(), deep_zone(sub.y))

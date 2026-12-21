@@ -12620,6 +12620,196 @@ for t_ in (5.0, 10.0, 15.0, 20.0):
 check("and mission control has nothing to say about it, at length",
       {"moon0", "moon1", "moon2"} <= down_.calls and "cow" in ac.RK_MOON_CALLS[1])
 
+# --- the space station --------------------------------------------------------
+# Higher than the orbit mission control asks for, round the same way; reached
+# by waiting for its window, a burn up to it and the last of it in by hand or
+# by the guidance computer, onto the port at its back. The computer flies it,
+# which proves it can be done on the fuel there is.
+st_ = [ac.rk_station(t_) for t_ in (0.0, 100.0, 1000.0)]
+check("the station: a circle at its height, going round the way you do",
+      all(abs(math.hypot(x_, y_) - ac.RK_ISS_R) < 1e-3 for x_, y_, _, _ in st_)
+      and all(abs(math.hypot(vx_, vy_) - math.sqrt(ac.RK_MU / ac.RK_ISS_R)) < 1e-6
+              for _, _, vx_, vy_ in st_)
+      and math.atan2(st_[1][1], st_[1][0]) < math.atan2(st_[0][1], st_[0][0])
+      and abs(math.atan2(st_[0][1], st_[0][0]) - math.pi / 2) < 0.1)
+is_ = ac.Spacecraft(rsite_, 0.0)
+goal_pad_ = ac.rk_goal(is_)
+is_.key("auto", 0.0)
+ti_ = fly_(is_, lambda s_: s_.state == "docked", 900.0)
+is_dock_ = (is_.state, ti_, is_.bumps, [int(f_) for f_ in is_.fuel])
+ti_ = fly_(is_, lambda s_: not s_.auto, ti_ + 5.0, ti_)
+check("the guidance computer, from the pad: up, the window, the burn, in to the "
+      "port - docked, and handing her back",
+      goal_pad_ == "station" and is_dock_[0] == "docked" and is_dock_[1] < 600.0
+      and is_dock_[2] == 0 and is_dock_[3][1] > ac.RK_STAGES[1][2] * 0.5
+      and not is_.auto and is_.state == "docked", str(is_dock_))
+ac.rk_advice(is_, ti_)
+dk_snap_ = copy_.deepcopy(is_)
+is_.key("auto", ti_)
+fly_(is_, lambda s_: False, ti_ + 3000.0, ti_)
+check("and home from it: off the port, down, the sea - paid for the station",
+      is_.result is not None and is_.result[0] == "SPLASHDOWN"
+      and is_.result[3] == ac.RK_PAY[2] and is_.docked_iss and not is_.landed_moon,
+      str(is_.result and is_.result[:2]))
+
+
+def at_port_(back_, up_, speed_, t_=500.0):
+    """A craft this far behind the port and above its line, coming at it
+    this fast against it."""
+    sc_ = ac.Spacecraft(rsite_, 0.0)
+    sc_.state, sc_.stage, sc_.lit, sc_.t = "flight", 1, True, t_
+    sc_.fuel[0] = 0.0
+    px_, py_, pvx_, pvy_ = ac.rk_iss_point(ac.RK_ISS_PORT[0] - back_,
+                                           ac.RK_ISS_PORT[1] + up_, t_)
+    _, (ax_, ay_), _ = ac.rk_iss_axes(t_)
+    sc_.x, sc_.y = px_, py_
+    sc_.vx, sc_.vy = pvx_ + ax_ * speed_, pvy_ + ay_ * speed_
+    sc_.ang = math.atan2(ay_, ax_)
+    return sc_
+
+
+slow_ = at_port_(30.0, 0.0, 0.5)
+fly_(slow_, lambda s_: s_.state != "flight", 120.0)
+bump_ = at_port_(20.0, 0.0, 2.0)
+fly_(bump_, lambda s_: s_.bumps > 0, 30.0)
+_, (bax_, bay_), _ = ac.rk_iss_axes(bump_.t)
+_, _, bpvx_, bpvy_ = ac.rk_iss_point(ac.RK_ISS_PORT[0], ac.RK_ISS_PORT[1], bump_.t)
+bumped_ = (bump_.state, bump_.bumps,                  # and going back, along it
+           (bump_.vx - bpvx_) * bax_ + (bump_.vy - bpvy_) * bay_)
+crash_ = at_port_(20.0, 0.0, 9.0)
+fly_(crash_, lambda s_: False, 10.0)
+miss_ = at_port_(40.0, 30.0, 0.5)
+fly_(miss_, lambda s_: s_.state != "flight", 90.0)
+check("by hand: slowly into the port docks you; a little fast bumps you back off it; "
+      "fast is the end of everything; and nowhere but the port docks",
+      slow_.state == "docked" and bumped_[0] == "flight" and bumped_[1] == 1
+      and bumped_[2] < 0.0 and crash_.result is not None
+      and crash_.result[0] == "COLLISION" and miss_.state == "flight",
+      "%s %s %s %s" % (slow_.state, bumped_, crash_.result and crash_.result[0],
+                       miss_.state))
+hd_ = at_port_(600.0, 80.0, 0.0)
+hd_.throttle = 1.0
+th_rcs_ = hd_.thrust() / hd_.mass()
+hd_.throttle = 0.0
+hs_ = []
+for n_ in range(4):
+    hd_.key("hold", 1.0 + n_)
+    hs_.append(hd_.hold)
+hd_.key("hold", 6.0)                        # back round to TARGET
+hd_.key("hold", 7.0)
+hd_.key("hold", 8.0)
+hd_.key("hold", 9.0)
+fly_(hd_, lambda s_: False, 30.0, 10.0)
+pxh_, pyh_, _, _ = ac.rk_iss_point(ac.RK_ISS_PORT[0], ac.RK_ISS_PORT[1], hd_.t)
+aim_off_ = abs((math.atan2(pyh_ - hd_.y, pxh_ - hd_.x) - hd_.ang + math.pi) % math.tau
+               - math.pi)
+far_ = at_port_(5000.0, 0.0, 0.0)
+far_.throttle = 1.0
+check("near it the throttle is the thrusters, and h goes on to the station's own "
+      "holds: on its port, against your drift from it",
+      abs(th_rcs_ - ac.RK_RCS) < 1e-9 and far_.thrust() / far_.mass() > 5.0
+      and hs_ == ["pro", "retro", "tgt", "match"] and hd_.hold == "tgt"
+      and aim_off_ < 0.05, "%s, %.3f off" % (hs_, aim_off_))
+# What you see: far off a light, with how far; close, the station itself;
+# aboard, the cupola; and every view of it at every size.
+ws_ = {}
+for name_, back_ in (("far", 20000.0), ("near", 60.0)):
+    s_ = at_port_(back_, 0.0, 0.0)
+    s_.view = "window"
+    ws_[name_] = "\n".join("".join(r_) for r_ in ac.render_spaceflight(s_, 120, 36,
+                                                                         1.0)[0])
+check("the station in the window: far off one light with its distance, close the "
+      "truss across it, the arrays and the target on the port",
+      "ISS 20" in ws_["far"] and "[ " in ws_["far"]
+      and "==========" in ws_["near"] and "++" in ws_["near"]
+      and "ISS 1" not in ws_["near"].split("\n")[18])
+# The Earth between you and it: nothing of it shows.
+ob_ = ac.Spacecraft(rsite_, 0.0)
+(osx_, osy_), _, _ = ac.rk_iss_axes(0.0)
+ocam_ = (-osx_ * 1.2, -osy_ * 1.2, 0.0)
+ofwd_ = ac._rk_unit((osx_ - ocam_[0], osy_ - ocam_[1], 0.0))
+og_ = [[" "] * 120 for _ in range(36)]
+oc_ = [[0] * 120 for _ in range(36)]
+ac.rk_draw_station(og_, oc_, 120, 36, ocam_, ofwd_, (0.0, 0.0, 1.0), 0.0, 0.0)
+check("and never through the Earth", all(c_ == " " for r_ in og_ for c_ in r_))
+bad_ = []
+for name_, s_ in (("docked", dk_snap_), ("near", at_port_(150.0, 0.0, 0.0)),
+                  ("km", at_port_(900.0, 40.0, 3.0))):
+    for view_ in ("window", "outside", "map"):
+        s_.view = view_
+        for w_, h_ in ((40, 14), (80, 24), (120, 36), (211, 67), (300, 90), (301, 91)):
+            try:
+                g_, _, _ = ac.render_spaceflight(s_, w_, h_, 3.0)
+                txt_ = "".join("".join(r_) for r_ in g_)
+                if len(g_) != h_ or any(len(r_) != w_ for r_ in g_) or (
+                        w_ >= 80 and "CAPCOM" not in txt_):
+                    bad_.append((name_, view_, w_, h_))
+            except Exception as e_:
+                bad_.append((name_, view_, w_, h_, repr(e_)))
+dk_snap_.view = "window"
+ab_ = {w_: "\n".join("".join(r_) for r_ in ac.render_spaceflight(dk_snap_, w_, h_,
+                                                                   3.0)[0])
+       for w_, h_ in ((120, 36), (300, 90))}
+check("at the station: every view at every size; aboard, the cupola and the crew, "
+      "bigger on a big window",
+      not bad_ and "CUPOLA" in ab_[120] and "(o o)" in ab_[120]
+      and "DOCKED AT THE STATION" in ab_[120] and "((oo  oo))" in ab_[300]
+      and "(o o)" not in ab_[300], str(bad_[:3]))
+dk_snap_.view = "outside"
+ou_ = ac.render_spaceflight(dk_snap_, 120, 36, 3.0)[0]
+check("and outside, the station with her on its port",
+      sum(1 for r_ in ou_[:29] for c_ in r_ if c_ in "#=|:") > 150)
+# Mission control, on the way.
+ad_ = {}
+for name_, back_, up_, sp_ in (("port", 30.0, 0.0, 0.3), ("fast", 30.0, 0.0, 2.0),
+                               ("km", 800.0, 0.0, 3.0), ("far", 20000.0, 0.0, 30.0)):
+    s_ = at_port_(back_, up_, sp_)
+    ad_[name_] = ac.rk_advice(s_, 1.0)
+lo_ = ac.Spacecraft(rsite_, 0.0)
+check("mission control talks you in: the window, the kilometres, the thrusters, "
+      "the port", "station is going over" in ac.rk_advice(lo_, 0.0)
+      and "too fast" in ad_["fast"] and "Steady" in ad_["port"]
+      and "TARGET" in ad_["km"] and "km" in ad_["far"]
+      and "undocks" in ac.rk_advice(dk_snap_, 1.0), str(ad_))
+# Going over the city: about one a night, from the west, and gone into the
+# Earth's shadow before it sets.
+ps_ = [ac.iss_pass(float(t_)) for t_ in range(0, 6000)]
+starts_ = [t_ for t_ in range(1, 6000) if ps_[t_] and not ps_[t_ - 1]]
+ends_ = [ps_[t_ - 1] for t_ in range(1, 6000) if ps_[t_ - 1] and not ps_[t_]]
+check("the station goes over the city: about one a night, up out of the west, gone "
+      "red into the shadow before it sets",
+      0.2 < sum(1 for p_ in ps_ if p_) / 6000.0 < 0.4
+      and all(abs((ps_[t_][0] - 1.5 * math.pi + math.pi) % math.tau - math.pi) < 0.3
+              and ps_[t_][1] < 0.1 for t_ in starts_)
+      and all(p_[2] == 2 and p_[1] > 0.05 for p_ in ends_) and len(starts_) >= 8,
+      "%d passes" % len(starts_))
+sn0_, sky0_ = ac.SNOW, ac._sky_mode
+ac.SNOW, ac._sky_mode = 931, 1
+tp_ = starts_[2] + 60.0
+bp_, ap_, _ = ac.iss_pass(tp_)
+
+
+def pass_cells_(fog_=False, tops_=None, alien_=False):
+    g_ = [[" "] * 120 for _ in range(36)]
+    o_ = [[0] * 120 for _ in range(36)]
+    v_ = ac.View(x0, z0, bp_, 120, 36)
+    v_.dawn, v_.flash, v_.fog, v_.blackout = 0.0, 0.0, fog_, False
+    ac.draw_sky(g_, o_, v_, ([None] * 120, None, None, tops_ or [36] * 120, None), 0.0,
+                tp_)
+    return [(y_, x_) for y_ in range(36) for x_ in range(120) if o_[y_][x_] == 931]
+
+
+pc_ = pass_cells_()
+check("and it is in the sky where it should be, and not behind a roof nor in fog",
+      len(pc_) == 1 and abs(pc_[0][1] - 59) <= 1 and not pass_cells_(fog_=True)
+      and not pass_cells_(tops_=[pc_[0][0]] * 120), str(pc_))
+ac.SNOW, ac._sky_mode = sn0_, sky0_
+tel_ = [ac.render_telescope(120, 36, tp_ + d_, tp_, ac.night(tp_))[0]
+        for d_ in (3.0, 9.0)]
+check("the old man catches it in his telescope",
+      any("[##]=O=[##]" in "".join(r_) for r_ in tel_[0])
+      and not any("[##]=O=[##]" in "".join(r_) for r_ in tel_[1]))
+
 # --- the aurora -------------------------------------------------------------
 ks_ = [k_ for k_ in range(20000) if ac.night(k_ * ac.NIGHT_LENGTH + 1.0)["aurora"]]
 check("the aurora: very rare - about one night in sixty",

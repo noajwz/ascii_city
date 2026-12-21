@@ -54,3 +54,8 @@ the cloud from below. Held clear is how the star tests look at the stars.
 
 `n` in the cheat menu steps to the next night. Nights are eleven minutes long, and waiting one out to
 see whether the next sky differs is not a way to look at anything.
+
+**The space station goes over** about once a night (every `ISS_PASS_EVERY`, 600 s): one steady
+white light, out of the west, gone red into the Earth's shadow before it sets - see Flying the
+rocket, and the space station. It has the colour `SNOW` and not `MOON`: the moon's checks count
+the moon's colour, and one of them looks at the sky in the middle of a pass.

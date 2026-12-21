@@ -150,7 +150,7 @@ def cases(run, report):
     # The museum: in at the door, up to the first piece and close, x back,
     # x out to the street.
     gm_st, gm_out = run([(F1, .5), (b"\x01z", 2.0)] + [(b"w", .3)] * 9
-                        + [(b"", 2.5), (b"x", 2.5), (b"a", 1.0)], cols=160, rows=45)
+                        + [(b"", 3.5), (b"x", 3.0), (b"a", 1.5)], cols=160, rows=45)
     gm_plain = ANSI.sub(b"", gm_out).decode("utf-8", "replace")
     gm_ok = report("the museum: in, and out with x", gm_st, gm_out)
     if gm_ok and gm_out and not ("the museum" in gm_plain
@@ -643,9 +643,10 @@ def cases(run, report):
     rk_ok = report("the rocket: strapped in, liftoff, the map, out by the escape motor",
                    rk_st, rk_out)
     if rk_ok and rk_out and not ("IGNITION" in rk_plain and "CAPCOM" in rk_plain
+                                 and "station is going over" in rk_plain
                                  and "MAP" in rk_plain and "ABORT" in rk_plain
                                  and "abort" in rk_plain):
-        print("    not strapped in, no liftoff, no map, or not out")
+        print("    not strapped in, no station, no liftoff, no map, or not out")
         rk_ok = False
     ok &= rk_ok
     # The el: ] on the panel puts you in a train's cab at a platform; n and
