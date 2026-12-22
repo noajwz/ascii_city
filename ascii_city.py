@@ -8633,6 +8633,946 @@ def draw_atc_tower(ch, co, v, walls, home, now, wet):
         put_point(ch, co, v, walls, bx, top + 1.0, bz, ".", ROU_RED)
 
 
+# --- the helicopter, off the sky decks ------------------------------------------
+# Long on the list of ideas and picked at last on 2026-12-22: a helicopter you
+# fly yourself from the top of a sky deck. Every sky deck's roof has a pad on
+# it, and one in HELI_ODDS keeps a helicopter there; p on that roof hires it.
+# It flies the way the cab drives - curses sees no key go up, so w and s set
+# the speed it holds and the arrows the height, and a and d turn while they
+# repeat - low between the towers or high over them, with a searchlight that
+# lights whatever it falls on. There is always someone wanting to go to
+# another sky deck: land on that roof and they pay. Over a building's roof
+# you can set down anywhere, but you can only get out on a sky deck or on the
+# ground; flown into a building, or onto the water, it is a wreck.
+HELI_ODDS = 3           # one sky deck in this many keeps a helicopter on its pad
+HELI_FARE = 40          # the hire, paid on the roof
+HELI_TOP = 40.0         # units a second, the fastest you can hold: about 78 knots
+HELI_BACK = -6.0        # and backwards, which a helicopter does
+HELI_STEP = 4.0         # what w and s step it by
+HELI_ACC = 6.0          # how fast it gets to it, units a second a second
+HELI_TURN = 0.95        # radians a second, a and d held, in the hover
+HELI_TURN_FAST = 0.55   # and at the top speed: it banks round, not on the spot
+HELI_FIRST = 0.32       # a fresh press holds this long, till the keyboard repeats
+HELI_GRACE = 0.16       # and each repeat this long more
+HELI_UP = 5.0           # what the arrows step the held height by
+HELI_CLIMB = 7.0        # the most it climbs, units a second
+HELI_SINK = 6.0         # the most it comes down
+HELI_FLARE = 6.0        # this close over what is under it, it eases the descent
+HELI_SOFT = 0.6         # and comes down this fast at the most: a landing
+HELI_CEILING = 300.0    # the highest you can hold
+HELI_SPOOL = 3.0        # seconds for the rotor to come up to speed on the pad
+HELI_HARD = 4.5         # sink rate, units a second, past which it is a wreck
+HELI_SKID = 7.0         # and the speed along the ground
+HELI_BODY = 1.9         # the cabin and the boom, out from the middle, for walls
+HELI_DISC = 3.6         # the rotor's radius
+HELI_MAST = 2.5         # the rotor's height over the skids
+HELI_EYE = 1.5          # your eye, over the skids
+HELI_CHASE_BACK = 18.0  # the view from outside: how far behind
+HELI_CHASE_UP = 6.0     # and over
+HELI_LOOK = 1.8         # and drawn this much bigger than it is from there, as the
+                        # jet is: life size it was a dozen dots in the middle
+HELI_PAD_SEEN = 420.0   # how far off a pad's lights show, up high
+HELI_LIGHT_DIP = 0.36   # the searchlight, under the nose, in radians below level:
+                        # about the middle of the windscreen, low or high
+HELI_LIGHT_HALF = 0.13  # its half-angle: a spot, not a flood
+HELI_LIGHT_REACH = 260.0
+HELI_TRIP = (350.0, 1400.0)   # how far a passenger wants to go, at least and most
+HELI_PAY = (20.0, 0.04)       # what they pay: so much, and so much a unit
+HELI_MAP = 7            # the moving map's half-height, in cells, on a small window
+HELI_HUD = " heli: ws speed, ad turn, up/dn climb, spc hover, l light, v view, x %s"
+HELI_GRADES = ((0.9, "BUTTER", 15), (1.6, "NICE", 5), (HELI_HARD, "FIRM", 0))
+HELI_WRECKS = {
+    "wall": "Into a building, over %s. The rotor found it first.",
+    "water": "Down into %s. The skids don't float, and neither did the rest.",
+    "hard": "Down too hard on %s. The skids went one way and you went the other.",
+    "skid": "Down on %s still moving. It caught a skid and rolled.",
+}
+_heli_out = [None]      # the (i, j) of the base whose helicopter is out: not parked
+
+
+def heli_base(t):
+    """Does this sky deck keep a helicopter? Decks only - not the bars, nor the
+    landmark's party."""
+    return (t is not None and t.get("kind") is None
+            and _mix(t["i"], t["j"], 6101) % HELI_ODDS == 0)
+
+
+def heli_pad(t):
+    """Has this tower a pad on its roof? Every sky deck's has."""
+    return t is not None and t.get("kind") is None
+
+
+def tower_here(i, j):
+    """The sky deck in this cell, or None."""
+    if _mix(i, j, 1907) % TOWER_ODDS or is_open(i, j):
+        return None
+    return lot(i, j)["tower"]
+
+
+def heli_surface(x, z):
+    """How high whatever is under this point is: a roof, or the ground."""
+    i, j = int(x // CELL), int(z // CELL)
+    return lot(i, j)["height"] if not is_open(i, j) else 0.0
+
+
+def heli_wet(i, j):
+    """Water you would go into, not a deck over it."""
+    if not water_at(i, j):
+        return False
+    if COAST and coast_kind(i, j) in ("bridge", "pier", "jetty", "pad", "quay"):
+        return False
+    return not (road_at(i, j) or deck_at(i, j) or pier_at(i, j) or fair_pier_at(i, j))
+
+
+def towers_about(x, z, reach):
+    """Every sky deck tower within reach of a point."""
+    b0, b1 = int((x - reach) // (XP * CELL)), int((x + reach) // (XP * CELL))
+    c0, c1 = int((z - reach) // (ZP * CELL)), int((z + reach) // (ZP * CELL))
+    out = []
+    for bi in range(b0, b1 + 1):
+        for bj in range(c0, c1 + 1):
+            for t in towers_in_block(bi, bj):
+                if (((t["i"] + 0.5) * CELL - x) ** 2 + ((t["j"] + 0.5) * CELL - z) ** 2
+                        <= reach * reach):
+                    out.append(t)
+    return out
+
+
+def heli_trip(t, seed):
+    """Where the next passenger off this roof wants to go: another sky deck's
+    pad, HELI_TRIP away, chosen by the seed. Not by looking at every tower in
+    that reach - a couple of thousand blocks, over a second, a hitch at every
+    landing - but by picking a way and a distance and looking in the few
+    blocks round there; pads are common, one block in six downtown."""
+    x, z = (t["i"] + 0.5) * CELL, (t["j"] + 0.5) * CELL
+    lo, hi = HELI_TRIP
+    for n in range(6):
+        m = _mix(seed + n * 101, t["i"], t["j"])
+        ang = m % 6283 / 1000.0
+        dist = lo + (m >> 13) % 1000 / 1000.0 * (hi - lo)
+        tx, tz = x + math.sin(ang) * dist, z + math.cos(ang) * dist
+        for ring in (1, 2):
+            found = [u for u in towers_about(tx, tz, ring * XP * CELL) if heli_pad(u)
+                     and lo <= math.hypot((u["i"] + 0.5) * CELL - x,
+                                          (u["j"] + 0.5) * CELL - z) <= hi]
+            if found:
+                return min(found, key=lambda u: (((u["i"] + 0.5) * CELL - tx) ** 2
+                                                 + ((u["j"] + 0.5) * CELL - tz) ** 2,
+                                                 u["i"], u["j"]))
+    return None
+
+
+def heli_fare(a, b):
+    d = math.hypot((a["i"] - b["i"]) * CELL, (a["j"] - b["j"]) * CELL)
+    return int(HELI_PAY[0] + HELI_PAY[1] * d)
+
+
+class Heli:
+    """The helicopter you are flying: where it is, what you have asked of it,
+    and the passenger in the back."""
+
+    def __init__(self, base, now, seed=None):
+        self.base = base
+        self.x, self.z = (base["i"] + 0.5) * CELL, (base["j"] + 0.5) * CELL
+        self.alt = base["height"]           # the skids, in world units
+        self.heading = _mix(base["i"], base["j"], 6103) % 4 * (math.pi / 2)
+        self.v = 0.0                        # along the heading
+        self.vy = 0.0
+        self.want_v = 0.0
+        self.want_alt = self.alt
+        self.turn_dir, self.turn_until, self.turn_t0 = 0, -1.0, -1.0
+        self.bank = self.pitch = 0.0        # how it leans, for the look of it
+        self.t0 = self.clock = now
+        self.state = "spool"                # spool, air, landed, crashed
+        self.light = False
+        self.outside = False
+        self.cam = None
+        self.seed = int(now * 1000.0) if seed is None else seed
+        self.trips = 0
+        self.pay = 0                        # for main() to hand to the wallet
+        self.earned = 0
+        self.said, self.said_at = "", now
+        self.grade = None                   # the last landing's, for a moment
+        self.on = base                      # the roof it is sitting on, if any
+        self.wreck = None                   # what it was, if it is one
+        self.ended = None
+        self.from_ = base                   # where the passenger got in
+        self.dest = heli_trip(base, self.seed)
+        self.say("Up on the pad. The rotor's coming up to speed."
+                 + (" A passenger's in the back for %s." % self.dest_words()
+                    if self.dest else ""), now)
+
+    def say(self, line, now):
+        self.said, self.said_at = line, now
+
+    def dest_words(self):
+        d = self.dest
+        if d is None:
+            return ""
+        return "the sky deck in %s" % district(d["i"], d["j"])["name"]
+
+    def dest_xz(self):
+        d = self.dest
+        return ((d["i"] + 0.5) * CELL, (d["j"] + 0.5) * CELL) if d is not None else None
+
+    def under(self):
+        return heli_surface(self.x, self.z)
+
+    def frame(self):
+        """Forward, right and up for the helicopter as it is flying."""
+        h, p, b = self.heading, self.pitch, self.bank
+        f = (math.sin(h) * math.cos(p), math.sin(p), math.cos(h) * math.cos(p))
+        r0 = (math.cos(h), 0.0, -math.sin(h))
+        u0 = (-math.sin(h) * math.sin(p), math.cos(p), -math.cos(h) * math.sin(p))
+        cb, sb = math.cos(b), math.sin(b)
+        r = tuple(r0[n] * cb - u0[n] * sb for n in range(3))
+        u = tuple(u0[n] * cb + r0[n] * sb for n in range(3))
+        return f, r, u
+
+    # --- the controls -----------------------------------------------------------
+    def key(self, key, now):
+        """A key in the helicopter: "out" when you climb out, else None."""
+        if self.state == "crashed":
+            return "out" if key in (27, ord("x"), ord("X")) else None
+        if key in (27, ord("x"), ord("X")):
+            if self.state in ("landed", "spool"):
+                if self.can_leave():
+                    return "out"
+                self.say("No way down off this roof. Find a sky deck or the ground.",
+                         now)
+                return None
+            # In the air, x puts her down on whatever is under you.
+            self.want_v, self.want_alt = 0.0, self.under()
+            self.say("Putting her down.", now)
+            return None
+        if key in (ord("w"), ord("W")):
+            self.want_v = min(HELI_TOP, self.want_v + HELI_STEP)
+        elif key in (ord("s"), ord("S")):
+            self.want_v = max(HELI_BACK, self.want_v - HELI_STEP)
+        elif key in (curses.KEY_UP, ord("r"), ord("R")):
+            base = max(self.want_alt, self.under()) if self.state != "air" else (
+                self.want_alt)
+            self.want_alt = min(HELI_CEILING, base + HELI_UP)
+        elif key in (curses.KEY_DOWN, ord("f"), ord("F")):
+            self.want_alt = max(0.0, self.want_alt - HELI_UP)
+        elif key in (curses.KEY_LEFT, ord("a"), ord("A"), curses.KEY_RIGHT,
+                     ord("d"), ord("D")):
+            d = -1 if key in (curses.KEY_LEFT, ord("a"), ord("A")) else 1
+            if d != self.turn_dir or now > self.turn_until:
+                self.turn_dir, self.turn_t0 = d, now
+                self.turn_until = now + HELI_FIRST
+            else:
+                self.turn_until = max(self.turn_until, now + HELI_GRACE)
+        elif key == ord(" "):
+            self.want_v = 0.0
+            self.want_alt = max(self.alt, self.under())
+            self.say("Holding the hover.", now)
+        elif key in (ord("l"), ord("L")):
+            self.light = not self.light
+        elif key in (ord("v"), ord("V")):
+            self.outside = not self.outside
+            self.cam = None
+        return None
+
+    def can_leave(self):
+        """You can climb out on a sky deck's roof, or on the ground."""
+        if self.state == "crashed":
+            return True
+        i, j = int(self.x // CELL), int(self.z // CELL)
+        if is_open(i, j):
+            return True
+        return tower_here(i, j) is not None
+
+    # --- the clock --------------------------------------------------------------
+    def step(self, now):
+        dt = now - self.clock
+        while dt > 1e-6 and self.state != "crashed":
+            d = min(dt, 0.05)
+            self._tick(d, self.clock + d)
+            self.clock += d
+            dt -= d
+        self.clock = now
+
+    def _tick(self, dt, now):
+        if self.state == "spool":
+            # Nothing moves till the rotor is up to speed; then the first ask
+            # for height lifts her off.
+            if now - self.t0 < HELI_SPOOL or self.want_alt <= self.alt + 0.2:
+                self.v = self.vy = 0.0
+                return
+            self.state, self.on = "air", None
+        if self.state == "landed":
+            if self.want_alt > self.alt + 0.2:
+                self.state, self.on, self.grade = "air", None, None
+                self.say("Lifting.", now)
+            else:
+                self.v = self.vy = 0.0
+                self.want_v = 0.0
+                return
+        # Along: towards the speed held, slower to turn the faster it goes.
+        dv = self.want_v - self.v
+        self.v += max(-HELI_ACC * dt, min(HELI_ACC * dt, dv))
+        turning = self.turn_dir if now <= self.turn_until else 0
+        if turning:
+            held = min(1.0, (now - self.turn_t0) / 0.6)
+            fast = abs(self.v) / HELI_TOP
+            rate = (HELI_TURN + (HELI_TURN_FAST - HELI_TURN) * fast) * (
+                0.45 + 0.55 * held)
+            self.heading = (self.heading + turning * rate * dt) % math.tau
+        else:
+            self.turn_dir = 0
+        # How it leans: nose down to go, into the turn when it is moving.
+        want_pitch = -0.18 * dv / max(HELI_ACC, 1.0) - 0.06 * self.v / HELI_TOP
+        want_bank = turning * 0.32 * min(1.0, abs(self.v) / 15.0 + 0.15)
+        ease = min(1.0, dt * 3.0)
+        self.pitch += (max(-0.3, min(0.25, want_pitch)) - self.pitch) * ease
+        self.bank += (want_bank - self.bank) * min(1.0, dt * 3.0)
+        # Up and down: towards the height held, gently over what is under it.
+        under = self.under()
+        target = max(self.want_alt, 0.0)
+        if target <= under + 0.3:
+            # Held at or under what is beneath: that is a landing. Aim a little
+            # under it, or the easing-off never quite gets there; the flare
+            # sees to how it arrives.
+            target = under - 1.0
+        want_vy = max(-HELI_SINK, min(HELI_CLIMB, (target - self.alt) * 1.2))
+        if want_vy < 0.0 and self.alt - under < HELI_FLARE:
+            want_vy = max(want_vy, -HELI_SOFT - (self.alt - under) * 0.35)
+        self.vy += max(-8.0 * dt, min(8.0 * dt, want_vy - self.vy))
+        nx = self.x + math.sin(self.heading) * self.v * dt
+        nz = self.z + math.cos(self.heading) * self.v * dt
+        ny = self.alt + self.vy * dt
+        hit = self._hits(nx, ny, nz)
+        if hit is not None:
+            if abs(self.v) > 4.0 or self.vy < -HELI_HARD or hit == "rotor":
+                self._wreck("wall", now, nx, nz)
+                return
+            # Nudged into it slowly: it stops, as a careful pilot would.
+            self.v = self.want_v = 0.0
+            self.say("Easy - that's a wall.", now)
+            nx, nz = self.x, self.z
+        self.x, self.z = nx, nz
+        under = self.under()
+        if ny <= under:
+            self._touch_down(now, under)
+            return
+        self.alt = ny
+
+    def _hits(self, x, y, z):
+        """What of it would be inside a building at (x, y, z): "body", "rotor"
+        or None."""
+        f, r, _ = self.frame()
+        for a, b in ((HELI_BODY, 0.0), (-HELI_BODY * 1.6, 0.0)):
+            px, pz = x + f[0] * a + r[0] * b, z + f[2] * a + r[2] * b
+            if heli_surface(px, pz) > y + 0.4:
+                return "body"
+        for k in range(6):
+            a = k * math.pi / 3.0
+            px = x + math.sin(self.heading + a) * HELI_DISC
+            pz = z + math.cos(self.heading + a) * HELI_DISC
+            if heli_surface(px, pz) > y + HELI_MAST:
+                return "rotor"
+        return None
+
+    def _touch_down(self, now, under):
+        i, j = int(self.x // CELL), int(self.z // CELL)
+        where = place_below(self.x, self.z)
+        sink = -self.vy
+        self.alt = under
+        if under <= 0.0 and heli_wet(i, j):
+            self._wreck("water", now, self.x, self.z)
+            return
+        if sink > HELI_HARD:
+            self._wreck("hard", now, self.x, self.z)
+            return
+        if abs(self.v) > HELI_SKID:
+            self._wreck("skid", now, self.x, self.z)
+            return
+        # Graded on the sink and on still moving: a skid sliding is rough too.
+        rough = max(sink, abs(self.v) * 0.5)
+        grade = next((g for g in HELI_GRADES if rough <= g[0]), HELI_GRADES[-1])
+        self.state, self.v, self.vy, self.want_v = "landed", 0.0, 0.0, 0.0
+        self.want_alt = under
+        self.grade = (grade[1], now)
+        t = tower_here(i, j) if under > 0.0 else None
+        self.on = t
+        if t is not None and self.dest is not None and (t["i"], t["j"]) == (
+                self.dest["i"], self.dest["j"]):
+            fare = heli_fare(self.from_, t) + grade[2]
+            self.pay += fare
+            self.earned += fare
+            self.trips += 1
+            self.from_ = t
+            self.dest = heli_trip(t, self.seed + self.trips * 7)
+            self.say("%s. They pay $%d and get out; another climbs in, for %s." % (
+                grade[1].title(), fare, self.dest_words() or "nowhere"), now)
+        elif t is not None:
+            self.say("%s, on a sky deck's pad." % grade[1].title(), now)
+        elif under > 0.0:
+            self.say("%s, on a roof in %s. Nobody gets out here." % (
+                grade[1].title(), where), now)
+        else:
+            self.say("%s, in %s." % (grade[1].title(), where), now)
+
+    def _wreck(self, kind, now, x, z):
+        self.state, self.ended = "crashed", now
+        self.x, self.z = x, z
+        self.alt = self.under()             # what is left comes down
+        self.v = self.vy = 0.0
+        self.wreck = HELI_WRECKS[kind] % place_below(x, z)
+        self.say(self.wreck, now)
+
+    def ahead(self):
+        """The nearest thing in front taller than you, within 40 units, or None."""
+        if self.state != "air" or abs(self.v) < 3.0:
+            return None
+        s = 1.0 if self.v >= 0.0 else -1.0
+        for d in range(5, 45, 5):
+            px = self.x + math.sin(self.heading) * d * s
+            pz = self.z + math.cos(self.heading) * d * s
+            if heli_surface(px, pz) > self.alt + 0.5:
+                return d
+        return None
+
+
+def heli_leave(h):
+    """Where climbing out puts you: ("roof", tower), ("street", x, z, yaw), or
+    ("wake", x, z, yaw) after a wreck - outside the door of where it came from."""
+    i, j = int(h.x // CELL), int(h.z // CELL)
+    if h.state == "crashed":
+        b = h.base
+        px, _, pz = face_point(b["i"], b["j"], b["door"], b["u"],
+                               CASINO_REACH + 2.4, 0.0)
+        nx, nz = FACES[b["door"]]
+        return "wake", px, pz, math.atan2(nx, nz)
+    if not is_open(i, j):
+        return "roof", tower_here(i, j)
+    for r in (0.0, 1.5, 3.0, 4.5, 6.0):
+        for k in range(8):
+            px = h.x + math.sin(k * math.pi / 4.0) * r
+            pz = h.z + math.cos(k * math.pi / 4.0) * r
+            if can_stand(px, pz):
+                return "street", px, pz, h.heading
+    return "street", h.x, h.z, h.heading
+
+
+def _heli_points(c, f, r, u, s=1.0):
+    """A point of the helicopter: a along it, b to its right, e up from the
+    skids, about centre c."""
+    def at(a, b, e):
+        return tuple(c[n] + (f[n] * a + r[n] * b + u[n] * e) * s for n in range(3))
+    return at
+
+
+def draw_heli_model(ch, co, v, walls, c, f, r, u, rotor, now, lights=True, light=False,
+                    edge=True, s=1.0):
+    """A helicopter as lines: the skids and their struts, the cabin, its glass,
+    the tail boom and the fin, the tail rotor, and the main rotor - a blur of a
+    disc and its two blades, or the blades still. Its lights if it is running,
+    and its searchlight under the nose."""
+    at = _heli_points(c, f, r, u, s)
+    body, glass, dim = HUD, STAR_COLD, CONCRETE
+    marks = {}
+
+    def seg(a, b, attr, glyph=None):
+        _plane_seg(marks, v, at(*a), at(*b), attr, glyph)
+
+    def mark(pt, g, attr):
+        pr = v.project(*pt)
+        if pr is not None:
+            marks[(int(round(pr[0])), int(round(pr[1])))] = (g, attr, pr[2])
+
+    for b in (-0.85, 0.85):                         # the skids
+        seg((-1.3, b, 0.0), (1.6, b, 0.0), dim, "=")
+        seg((1.6, b, 0.0), (2.0, b, 0.35), dim)
+        for a in (-0.7, 0.9):
+            seg((a, b, 0.0), (a, b * 0.7, 0.55), dim)
+    for b in (-0.75, 0.75):                         # the cabin
+        seg((-0.7, b, 0.55), (1.5, b, 0.55), body)
+        seg((-0.7, b, 0.55), (-0.9, b * 0.8, 1.85), body)
+        seg((-0.9, b * 0.8, 1.85), (1.0, b * 0.8, 2.05), body)
+        seg((1.0, b * 0.8, 2.05), (2.35, 0.0, 1.1), glass)
+        seg((1.5, b, 0.55), (2.35, 0.0, 1.1), glass)
+    seg((1.0, -0.6, 2.05), (1.0, 0.6, 2.05), body)
+    seg((-0.8, 0.0, 1.5), (-5.2, 0.0, 1.7), body, "=")      # the boom
+    seg((-5.2, 0.0, 1.7), (-5.6, 0.0, 2.9), body)            # the fin
+    seg((-4.9, 0.0, 1.6), (-5.4, 0.0, 1.6), dim)
+    seg((0.1, 0.0, 2.05), (0.1, 0.0, HELI_MAST), dim, "|")    # the mast
+    hub = at(0.1, 0.0, HELI_MAST)
+    if rotor > 0.5:
+        # Up to speed: the disc, as a ring of dots, and the blades where the
+        # eye catches them.
+        pr = v.project(*hub)
+        n = 28 if pr is None else max(28, min(160, int(
+            HELI_DISC * s * v.fx / max(pr[2], 1.0) * 6.0)))
+        for k in range(n):
+            a = k * math.tau / n
+            if _mix(k, int(now * 10.0), 6107) % 4 == 0:
+                continue
+            mark(at(0.1 + math.cos(a) * HELI_DISC, math.sin(a) * HELI_DISC, HELI_MAST),
+                 ".", dim)
+        blade = now * 31.0
+        for half in (0.0, math.pi):
+            a = blade + half
+            seg((0.1, 0.0, HELI_MAST), (0.1 + math.cos(a) * HELI_DISC,
+                                         math.sin(a) * HELI_DISC, HELI_MAST), dim, "-")
+        tr = now * 40.0
+        for half in (0.0, math.pi):
+            seg((-5.3, 0.25, 2.0), (-5.3 + math.cos(tr + half) * 0.7, 0.25,
+                                     2.0 + math.sin(tr + half) * 0.7), dim)
+    else:
+        # Tied down: the two blades straight along and across, and drooping.
+        slow = rotor * now * 6.0
+        for half in (0.0, math.pi / 2.0, math.pi, 1.5 * math.pi):
+            a = slow + half + 0.3
+            tip = (0.1 + math.cos(a) * HELI_DISC, math.sin(a) * HELI_DISC,
+                   HELI_MAST - 0.25)
+            seg((0.1, 0.0, HELI_MAST), tip, dim)
+    if lights:
+        strobe = (now % 1.1) < 0.1
+        mark(at(0.4, -0.85, 1.0), "*", FLASH if strobe else ROU_RED)
+        mark(at(0.4, 0.85, 1.0), "*", FLASH if strobe else ROU_GREEN)
+        if int(now * 1.5) % 2:
+            mark(at(-0.6, 0.0, 2.05), "+", ROU_RED)        # the beacon
+        if strobe:
+            mark(at(-5.6, 0.0, 2.9), "*", FLASH)
+    if light:
+        mark(at(2.1, 0.0, 0.35), "@", FLASH)
+    if edge:
+        # A black edge round it, so it stands out of the town under it.
+        for (x, y), (g, attr, d) in list(marks.items()):
+            for ex, ey in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if ((ex, ey) not in marks and 0 <= ex < v.width and 0 <= ey < v.height
+                        and not hidden(walls, ex, ey, d)):
+                    ch[ey][ex], co[ey][ex] = " ", 0
+    for (x, y), (g, attr, d) in marks.items():
+        put_cell(ch, co, v, walls, x, y, d, g, attr)
+
+
+def draw_helipads(ch, co, v, walls, now):
+    """Up high, every sky deck's pad: an H on the roof and four lights at its
+    corners, green, blinking slowly; and on a base the helicopter itself, tied
+    down, unless it is the one you are flying."""
+    if v.eye < 10.0:
+        return
+    dest = getattr(v, "heli_dest", None)
+    for t in near_towers(v, HELI_PAD_SEEN):
+        if not heli_pad(t):
+            continue
+        if v.roof is not None and (t["i"], t["j"]) == (v.roof["i"], v.roof["j"]):
+            continue
+        x0, z0, y = t["i"] * CELL, t["j"] * CELL, t["height"] + 0.08
+        cx, cz = x0 + CELL * 0.5, z0 + CELL * 0.5
+        d = math.hypot(cx - v.x, cz - v.z)
+        mine = dest is not None and (t["i"], t["j"]) == (dest["i"], dest["j"])
+        blink = int(now * (3.0 if mine else 1.0) + t["i"]) % 2
+        lamp = (ROU_GREEN if blink else FLASH) if mine else (ROU_GREEN if blink
+                                                             else CONCRETE)
+        for px, pz in ((x0 + 0.4, z0 + 0.4), (x0 + CELL - 0.4, z0 + 0.4),
+                       (x0 + 0.4, z0 + CELL - 0.4), (x0 + CELL - 0.4, z0 + CELL - 0.4)):
+            put_point(ch, co, v, walls, px, y, pz, "*" if mine else ".", lamp)
+        if d < 160.0:
+            # The H, as points: two uprights and the bar.
+            for k in range(-2, 3):
+                for side in (-1.0, 1.0):
+                    put_point(ch, co, v, walls, cx + side * 0.9, y, cz + k * 0.45, "H"
+                              if d > 60.0 else ":", GOLD if mine else CONCRETE)
+                put_point(ch, co, v, walls, cx + k * 0.4, y, cz, "=", GOLD if mine
+                          else CONCRETE)
+        if mine:
+            # And over the roof you are making for, a green light that says so.
+            for k in range(1, 6):
+                if (int(now * 4.0) + k) % 5 < 3:
+                    put_point(ch, co, v, walls, cx, y + k * 2.0, cz, "|", ROU_GREEN)
+        if heli_base(t) and _heli_out[0] != (t["i"], t["j"]) and d < 220.0:
+            hd = _mix(t["i"], t["j"], 6103) % 4 * (math.pi / 2)
+            f = (math.sin(hd), 0.0, math.cos(hd))
+            r = (math.cos(hd), 0.0, -math.sin(hd))
+            draw_heli_model(ch, co, v, walls, (cx, y, cz), f, r, (0.0, 1.0, 0.0), 0.0,
+                            now, lights=False, edge=False)
+
+
+def draw_searchlight(ch, co, v, walls, h, now):
+    """The searchlight: a spot under the nose and out ahead, lighting what it
+    falls on - the road and the grass, the people and the cars on it, the front
+    of a building it sweeps across. Worked over the box on the screen the spot
+    can be in, a cell at a time: what that cell shows is a wall or the ground,
+    and if that point is inside the cone, it is lit."""
+    if not h.light or h.state == "crashed":
+        return
+    f, _, u = h.frame()
+    dip = HELI_LIGHT_DIP
+    ax = tuple(f[n] * math.cos(dip) - u[n] * math.sin(dip) for n in range(3))
+    lx, ly, lz = (h.x + f[0] * 2.1 - u[0] * 0.2, h.alt + 0.3, h.z + f[2] * 2.1
+                  - u[2] * 0.2)
+    if ax[1] >= -0.02:
+        return
+    tan_half = math.tan(HELI_LIGHT_HALF)
+    # The box: where the edge of the cone meets the ground, and the lamp.
+    run = min(HELI_LIGHT_REACH, ly / -ax[1])
+    side = (ax[2], 0.0, -ax[0])
+    sn = math.hypot(side[0], side[2]) or 1.0
+    side = (side[0] / sn, 0.0, side[2] / sn)
+    up = (ax[1] * side[2] - ax[2] * side[1], ax[2] * side[0] - ax[0] * side[2],
+          ax[0] * side[1] - ax[1] * side[0])
+    cols, rows = [], []
+    for k in range(12):
+        a = k * math.tau / 12
+        w = (ax[n] + (side[n] * math.cos(a) + up[n] * math.sin(a)) * tan_half
+             for n in range(3))
+        w = tuple(w)
+        t = min(HELI_LIGHT_REACH, ly / -w[1]) if w[1] < -0.01 else HELI_LIGHT_REACH
+        pr = v.project(lx + w[0] * t, ly + w[1] * t, lz + w[2] * t)
+        if pr is not None:
+            cols.append(pr[0])
+            rows.append(pr[1])
+    pr = v.project(lx, ly, lz)
+    if pr is not None:
+        cols.append(pr[0])
+        rows.append(pr[1])
+    if len(cols) < 3:
+        return
+    c0, c1 = max(0, int(min(cols)) - 1), min(v.width - 1, int(max(cols)) + 1)
+    r0, r1 = max(0, int(min(rows)) - 1), min(v.height - 1, int(max(rows)) + 1)
+    if (c1 - c0) * (r1 - r0) > v.width * v.height * 0.6:
+        return
+    cos2 = math.cos(HELI_LIGHT_HALF) ** 2
+    edge2 = math.cos(HELI_LIGHT_HALF * 0.75) ** 2
+    rx, rz = v.dz, -v.dx                     # the camera's right
+    for c in range(c0, c1 + 1):
+        runs = walls[4][c]
+        lat_k = (c - v.cx) / v.fx
+        for rr in range(r0, r1 + 1):
+            d = None
+            for wd, lo, hi in runs:
+                if lo <= rr <= hi:
+                    d = wd
+                    break
+            ground = rr > v.horizon
+            if d is None and not ground:
+                continue
+            if ground:
+                gd = v.eye * v.fy / (rr - v.horizon)
+                if d is None or gd < d:
+                    d, wall = gd, False
+                else:
+                    wall = True
+            else:
+                wall = True
+            lat = lat_k * d
+            px = v.x + v.dx * d + rx * lat
+            pz = v.z + v.dz * d + rz * lat
+            py = v.eye - (rr - v.horizon) * d / v.fy
+            qx, qy, qz = px - lx, py - ly, pz - lz
+            along = qx * ax[0] + qy * ax[1] + qz * ax[2]
+            if along <= 0.5 or along > HELI_LIGHT_REACH:
+                continue
+            q2 = qx * qx + qy * qy + qz * qz
+            if along * along < cos2 * q2:
+                continue
+            hot = along * along >= edge2 * q2
+            g = ch[rr][c]
+            if g == " ":
+                if wall:
+                    g = ":"
+                else:
+                    i, j = int(px // CELL), int(pz // CELL)
+                    g = ("~" if heli_wet(i, j) else ","
+                         if district(i, j)["park"] and not road_at(i, j)
+                         else "." if (int(px * 1.3) + int(pz * 1.3)) % 3 else ":")
+            ch[rr][c], co[rr][c] = g, FLASH if hot else BULB
+    # The beam itself, where there is anything in the air to show it.
+    haze = 0.2 + 0.6 * max(getattr(v, "wet", 0.0), 0.0)
+    for k in range(3, 40):
+        t = k * run / 40.0
+        for s_ in (-0.5, 0.0, 0.5):
+            m = _mix(k, int(s_ * 10.0) + 13, int(now * 6.0))
+            if m % 100 >= haze * 100.0 * (1.0 - k / 45.0):
+                continue
+            spread = t * tan_half * s_
+            pr = v.project(lx + ax[0] * t + side[0] * spread, ly + ax[1] * t,
+                           lz + ax[2] * t + side[2] * spread)
+            if pr is None:
+                continue
+            sx, sy = int(round(pr[0])), int(round(pr[1]))
+            if 0 <= sx < v.width and 0 <= sy < v.height and ch[sy][sx] == " ":
+                put_cell(ch, co, v, walls, sx, sy, pr[2], "." if k > 15 else ":",
+                         FOG if k < 15 else FOG_DIM)
+
+
+def heli_view(h, width, height, rows, now):
+    """The camera: in the cockpit, or behind and over it."""
+    if h.outside:
+        if h.cam is None:
+            h.cam = [h.heading, h.alt + HELI_CHASE_UP, now]
+        yaw, eye, last = h.cam
+        dt = max(0.0, min(0.25, now - last))
+        yaw += _wrap_pi(h.heading - yaw) * min(1.0, dt * 2.0)
+        eye += (h.alt + HELI_CHASE_UP - eye) * min(1.0, dt * 3.0)
+        h.cam = [yaw, eye, now]
+        x = h.x - math.sin(yaw) * HELI_CHASE_BACK
+        z = h.z - math.cos(yaw) * HELI_CHASE_BACK
+        v = View(x, z, yaw, width, height, eye=max(1.5, eye),
+                 reach=ROOF_REACH if eye > 12.0 else MAX_VIEW)
+        v.horizon = max(2, min(height - 6, int(
+            height * 0.58 - HELI_CHASE_UP * v.fy / HELI_CHASE_BACK)))
+    else:
+        eye = h.alt + HELI_EYE
+        v = View(h.x, h.z, h.heading, width, height, eye=eye,
+                 reach=ROOF_REACH if eye > 12.0 else MAX_VIEW)
+        base = int((height - rows) * 0.5)
+        # Looking down out of the bubble the higher you are, the way the
+        # window seat does, and with the nose.
+        down = min(1.0, max(0.0, h.alt - 4.0) / 45.0)
+        sky = int(base - down * (base - (height - rows) * 0.2))
+        v.horizon = max(2, min(height - rows - 2, sky + int(math.tan(h.pitch) * v.fy)))
+    v.high_walls = WALL_REACH_PLANE
+    v.heli_dest = h.dest
+    return v
+
+
+def render_heli(h, width, height, now):
+    """Out of the bubble, or from outside: the real city, the searchlight on
+    it, the pad you are making for, and the panel."""
+    k = big_scale(width, height)
+    rows = 0 if h.outside else cockpit_rows(height, k)
+    v = heli_view(h, width, height, rows, now)
+    ch, co, wet = render_street(v, now)
+    walls = v.walls
+    v.wet = wet
+    if night(now)["fog"] and v.eye >= 10.0:
+        draw_fog(ch, co, v, walls, now, PILOT_FOG_NEAR, PILOT_FOG_FAR,
+                 1.0 if h.alt < PILOT_FOG_TOP else PILOT_FOG_TOP / h.alt)
+    draw_searchlight(ch, co, v, walls, h, now)
+    if h.outside:
+        f, r, u = h.frame()
+        if h.state == "crashed":
+            draw_heli_wreck(ch, co, v, walls, h, now)
+        else:
+            spun = 1.0 if h.state != "spool" else min(1.0, (now - h.t0) / HELI_SPOOL)
+            draw_heli_model(ch, co, v, walls, (h.x, h.alt, h.z), f, r, u, spun, now,
+                            light=h.light, s=HELI_LOOK)
+        draw_heli_hud(ch, co, h, now, height - 2, k)
+    else:
+        if abs(h.bank) > 0.01:
+            ch, co = roll_picture(ch, co, h.bank * 0.6, width, height, rows - 1)
+        draw_heli_cockpit(ch, co, h, now)
+    if h.state == "crashed":
+        draw_heli_wreck_words(ch, co, h, now)
+    return ch, co, v
+
+
+def draw_heli_wreck(ch, co, v, walls, h, now):
+    """What is left of it, burning."""
+    pr = v.project(h.x, h.alt + 1.0, h.z)
+    if pr is None:
+        return
+    sx, sy = int(round(pr[0])), int(round(pr[1]))
+    wide = max(3, int(4.0 * v.fx / max(pr[2], 1.0)))
+    for n in range(wide * 3):
+        m = _mix(n, int(now * 8.0), 6109)
+        put_cell(ch, co, v, walls, sx + m % (2 * wide + 1) - wide,
+                 sy - (m >> 8) % max(2, wide // 2 + 2), pr[2] - 1.0,
+                 "^w*"[(m >> 16) % 3], EMBER_HOT if (m >> 18) & 1 else EMBER)
+    for n in range(wide * 2):
+        m = _mix(n, int(now * 3.0), 6111)
+        put_cell(ch, co, v, walls, sx + m % (2 * wide + 1) - wide + n % 3,
+                 sy - wide // 2 - 2 - (m >> 8) % (wide + 2), pr[2],
+                 "(@)"[(m >> 16) % 3], SMOKE)
+
+
+def draw_heli_wreck_words(ch, co, h, now):
+    h_, w = len(ch), len(ch[0])
+    lines = ["WRECK", h.wreck or "",
+             "x and you come round outside the tower it came from"]
+    y = max(1, h_ // 3)
+    for n, s in enumerate(lines):
+        s = s[:w - 4]
+        x = max(1, (w - len(s)) // 2)
+        for c in range(x - 1, min(w, x + len(s) + 1)):
+            ch[y + n * 2][c], co[y + n * 2][c] = " ", 0
+        _text(ch, co, y + n * 2, x, s, ROU_RED if n == 0 else HUD)
+
+
+def heli_numbers(h):
+    """(knots, feet, feet over what is under it, held knots, held feet)."""
+    under = h.under()
+    return (int(round(abs(h.v) * 1.94)) * (1 if h.v >= -0.05 else -1),
+            int(round(h.alt * 3.3)), int(round(max(0.0, h.alt - under) * 3.3)),
+            int(round(h.want_v * 1.94)), int(round(h.want_alt * 3.3)))
+
+
+def heli_status(h, now):
+    """The words for the panel: what it is doing and what to watch."""
+    if h.state == "crashed":
+        return "WRECK"
+    if h.state == "spool":
+        left = HELI_SPOOL - (now - h.t0)
+        return "ROTOR %d%%" % min(100, int(100 * (now - h.t0) / HELI_SPOOL)) if (
+            left > 0) else "READY - up to lift"
+    if h.state == "landed":
+        g = h.grade[0] if h.grade and now - h.grade[1] < 5.0 else "DOWN"
+        return g
+    d = h.ahead()
+    if d is not None:
+        return "PULL UP - %d ahead" % d if int(now * 4.0) % 2 else "PULL UP"
+    if h.alt - h.under() < HELI_FLARE and h.vy < -0.3:
+        return "FLARE"
+    return "HOVER" if abs(h.v) < 1.0 else "CLIMB" if h.vy > 0.5 else (
+        "DESCEND" if h.vy < -0.5 else "LEVEL")
+
+
+def heli_trip_words(h):
+    """Where the passenger wants to go, as you would say it: how far, and
+    which way to turn."""
+    p = h.dest_xz()
+    if p is None:
+        return "no passenger"
+    dx, dz = p[0] - h.x, p[1] - h.z
+    dist = math.hypot(dx, dz)
+    turn = math.degrees(_wrap_pi(math.atan2(dx, dz) - h.heading))
+    way = ("ahead" if abs(turn) < 8.0 else "%d %s" % (abs(turn), "right" if turn > 0
+                                                       else "left"))
+    return "%s  %d m  %s" % (h.dest_words(), int(dist), way)
+
+
+def draw_heli_map(ch, co, h, x0, y0, w, rows, now):
+    """The moving map: the town round you seen from straight above, nose up, a
+    cell of it two columns by one row - towers taller than you in red, the
+    roofs under you shaded by how far under, the pads, the water, and the pad
+    you are making for. For landing on a roof the camera cannot see."""
+    half_c, half_r = w // 4, rows // 2
+    f = (math.sin(h.heading), math.cos(h.heading))
+    r = (math.cos(h.heading), -math.sin(h.heading))
+    dest = h.dest
+    for my in range(rows):
+        for mx in range(half_c * 2 + 1):
+            fwd = (half_r - my) * CELL
+            right = (mx - half_c) * CELL
+            px = h.x + f[0] * fwd + r[0] * right
+            pz = h.z + f[1] * fwd + r[1] * right
+            i, j = int(px // CELL), int(pz // CELL)
+            if not is_open(i, j):
+                top = lot(i, j)["height"]
+                t = tower_here(i, j)
+                if dest is not None and t is not None and (i, j) == (dest["i"],
+                                                                     dest["j"]):
+                    g, attr = "HH", GOLD if int(now * 3.0) % 2 else ROU_GREEN
+                elif heli_pad(t):
+                    g, attr = "H ", STAR
+                elif top > h.alt + 0.5:
+                    g, attr = "##", ROU_RED
+                elif top > h.alt - 15.0:
+                    g, attr = "==", HUD
+                else:
+                    g, attr = "::", CONCRETE
+            elif heli_wet(i, j):
+                g, attr = "~~", RAIN
+            else:
+                g, attr = (". " if road_at(i, j) else "  "), CONCRETE
+            for n, c_ in enumerate(g):
+                xx = x0 + mx * 2 + n
+                if 0 <= y0 + my < len(ch) and 0 <= xx < len(ch[0]):
+                    ch[y0 + my][xx], co[y0 + my][xx] = c_, attr
+    cx_, cy_ = x0 + half_c * 2, y0 + half_r
+    if 0 <= cy_ < len(ch) and 0 <= cx_ < len(ch[0]):
+        ch[cy_][cx_], co[cy_][cx_] = "^", FLASH
+        if cx_ + 1 < len(ch[0]):
+            ch[cy_][cx_ + 1], co[cy_][cx_ + 1] = " ", 0
+
+
+def draw_heli_cockpit(ch, co, h, now):
+    """The bubble's frame, the rotor's shadow going over it, and the panel:
+    speed and height as they are and as held, the compass, what it is doing,
+    where the passenger is going, and the moving map."""
+    hh, w = len(ch), len(ch[0])
+    k = big_scale(w, hh)
+    rows = cockpit_rows(hh, k)
+    top = hh - rows
+    # The bubble: a bar over the top and the frame curving down the sides.
+    for x in range(w):
+        ch[0][x], co[0][x] = "_", CONCRETE
+    for y in range(1, top):
+        lean = int(w * 0.05 * (y / float(top)) ** 2) + 1
+        for x_, g in ((lean, "("), (w - 1 - lean, ")")):
+            ch[y][x_], co[y][x_] = g, CONCRETE
+            for fill in range(0, x_) if g == "(" else range(x_ + 1, w):
+                ch[y][fill], co[y][fill] = " ", 0
+    if h.state not in ("spool", "crashed") or now - h.t0 > HELI_SPOOL * 0.5:
+        # The rotor going over: a blade's shadow, now and then, across the top.
+        if h.state != "crashed" and int(now * 15.0) % 3 == 0:
+            for x in range(w // 6, w - w // 6):
+                if (x + int(now * 50.0)) % 4 == 0 and ch[1][x] == " ":
+                    ch[1][x], co[1][x] = "-", CONCRETE
+    for y in range(top, hh):
+        for x in range(w):
+            ch[y][x], co[y][x] = " ", 0
+    for x in range(w):
+        ch[top][x], co[top][x] = "=", CONCRETE
+    if hh < 12 or w < 40:
+        return
+    knots, feet, over, want_k, want_f = heli_numbers(h)
+    y0 = top + 1
+
+    def big_number(text, x, y, attr):
+        if k > 1:
+            _blocks(ch, co, y, x, text, attr, 2 * (k - 1), k - 1)
+        else:
+            _text(ch, co, y, x, text, attr)
+
+    num_h = 5 * (k - 1) if k > 1 else 1
+    map_w = max(14, (w // 4) // 2 * 2)
+    map_x = w - map_w - 2
+    left_w = map_x - 2
+    col = max(14, left_w // 3)
+    _text(ch, co, y0, 2, "SPEED kt", HUD)
+    big_number(str(knots), 2, y0 + 1, ROU_GREEN)
+    _text(ch, co, y0 + 1 + num_h, 2, "held %d" % want_k, CONCRETE)
+    _text(ch, co, y0, 2 + col, "HEIGHT ft", HUD)
+    big_number(str(feet), 2 + col, y0 + 1, ROU_GREEN)
+    _text(ch, co, y0 + 1 + num_h, 2 + col, "held %d  over %d" % (want_f, over),
+          CONCRETE)
+    # The compass, a strip with your heading in the middle.
+    cx_ = 2 + col * 2
+    deg = math.degrees(h.heading) % 360.0
+    _text(ch, co, y0, cx_, "HEADING %03d" % (int(round(deg)) % 360 or 360), HUD)
+    strip_w = max(9, min(col - 2, 31))
+    for n in range(strip_w):
+        a = deg + (n - strip_w // 2) * 5.0
+        a_ = int(round(a)) % 360
+        g = ("N" if a_ == 0 else "E" if a_ == 90 else "S" if a_ == 180 else
+             "W" if a_ == 270 else "|" if a_ % 30 == 0 else
+             "." if a_ % 10 == 0 else " ")
+        _text(ch, co, y0 + 1, cx_ + n, g, GOLD if n == strip_w // 2 else HUD)
+    status = heli_status(h, now)
+    _text(ch, co, y0 + 3, cx_, status[:col], ROU_RED if "PULL" in status
+          or status == "WRECK" else GOLD)
+    _text(ch, co, y0 + 4, cx_, ("light on" if h.light else "light off")
+          + ("  $%+d" % h.earned if h.earned else ""), CONCRETE)
+    yt = hh - 3 if hh - 3 > y0 + 1 + num_h + 1 else y0 + 2 + num_h
+    _text(ch, co, yt, 2, ("TO  " + heli_trip_words(h))[:left_w - 2], GOLD)
+    if h.said and now - h.said_at < 7.0:
+        _text(ch, co, yt + 1, 2, h.said[:left_w - 2], HUD)
+    mrows = max(5, hh - y0 - 2)
+    _text(ch, co, y0, map_x, "MAP"[:map_w], HUD)
+    draw_heli_map(ch, co, h, map_x, y0 + 1, map_w, mrows - 1, now)
+
+
+def draw_heli_hud(ch, co, h, now, bottom, k):
+    """From outside: the numbers along the bottom, small, and what was said."""
+    knots, feet, over, want_k, want_f = heli_numbers(h)
+    line = "  %d kt (held %d)   %d ft (held %d, %d over)   %s   to %s" % (
+        knots, want_k, feet, want_f, over, heli_status(h, now), heli_trip_words(h))
+    w = len(ch[0])
+    for x in range(w):
+        ch[bottom][x], co[bottom][x] = " ", 0
+    _text(ch, co, bottom, 1, line[:w - 2], GOLD)
+    if h.said and now - h.said_at < 7.0:
+        for x in range(w):
+            ch[bottom - 1][x], co[bottom - 1][x] = " ", 0
+        _text(ch, co, bottom - 1, 2, h.said[:w - 4], HUD)
+
+
 # --- in the control tower: working the traffic --------------------------------
 # Asked for on 2026-12-22: "an air traffic control minigame when walking in the
 # ATC tower". The door at the foot of every airport's tower takes you up to the
@@ -28274,6 +29214,7 @@ def render_street(v, now):
     for t_ in near_towers(v, 150.0 if v.eye < 10.0 else ROOF_REACH):
         if v.roof is None or t_["i"] != v.roof["i"] or t_["j"] != v.roof["j"]:
             draw_tower_beacon(ch, co, v, walls, t_, now, wet)
+    draw_helipads(ch, co, v, walls, now)
     draw_washing_lines(ch, co, v, walls, now, wet)
     if v.roof is not None:
         draw_roof_ledge(ch, co, v, walls, v.roof, now, wet)
@@ -33752,7 +34693,8 @@ CHEAT_PLACES = [
     ("h", "washing lines", "washing"),
     ("k", "bowling", "bowling"),
     ("t", "the turtles", "lair"),
-    ("f", "fly the plane", "pilot"),
+    ("f", "the plane", "pilot"),        # the row says "plane  F heli"
+    ("F", "heli", "heli"),              # on the plane's row: both are flying
     ("i", "fly the rocket", "rocket"),
     ("]", "drive the el", "eldrive"),
     ("d", "vending machine", "vending"),
@@ -34631,6 +35573,38 @@ def _tower_spot(x, z, bar=False):
     return None
 
 
+def _heli_spot(x, z):
+    """Outside the lobby of the nearest sky deck with a helicopter on its
+    roof, facing the door."""
+    ci = int(x / CELL + BIG) - BIG
+    cj = int(z / CELL + BIG) - BIG
+    for i, j in _rings(ci, cj, cheat_rings(ci) * 2):
+        t = tower_here(i, j)
+        if not heli_base(t):
+            continue
+        px, _, pz = face_point(i, j, t["door"], t["u"], CASINO_REACH + 2.4, 0.0)
+        if (px - x) ** 2 + (pz - z) ** 2 < CHEAT_SKIP ** 2:
+            continue
+        if can_stand(px, pz):
+            nx, nz = FACES[t["door"]]
+            return px, pz, math.atan2(-nx, -nz)
+    return None
+
+
+def heli_base_at(x, z):
+    """The helicopter base whose lobby door this is in front of, or None."""
+    ci, cj = int(x // CELL), int(z // CELL)
+    for i in range(ci - 3, ci + 4):
+        for j in range(cj - 3, cj + 4):
+            t = tower_here(i, j)
+            if heli_base(t):
+                px, _, pz = face_point(i, j, t["door"], t["u"], CASINO_REACH + 2.4,
+                                       0.0)
+                if (px - x) ** 2 + (pz - z) ** 2 < 4.0:
+                    return t
+    return None
+
+
 def _el_spot(x, z):
     """Under the elevated, on the pavement by a column, looking along it.
     The next press goes to the next elevated avenue over."""
@@ -34822,6 +35796,8 @@ def find_place(x, z, kind):
         return _lair_spot(x, z)
     if kind == "pilot":
         return find_place(x, z, "flight")
+    if kind == "heli":
+        return _heli_spot(x, z)
     if kind == "highway":
         return _hwy_spot(x, z)
     if kind == "el":
@@ -34986,12 +35962,21 @@ def airport_row(names):
     return names.get("airport", ("", ""))
 
 
+def plane_row(names):
+    """The plane's row, and the helicopter's on it: AND THE REST is full."""
+    if "heli" in names and "pilot" in names:
+        return (names["pilot"][0], "plane  %s %s" % names["heli"])
+    return names.get("pilot", ("", ""))
+
+
 def second_key(row, names):
     """Where on a shared row its second key goes, as (offset, key), or None."""
     if row == fog_row(names) and "dutchman" in names:
         return 7, names["dutchman"][0]
     if row == airport_row(names) and "atc" in names:
         return 10, names["atc"][0]
+    if row == plane_row(names) and "heli" in names:
+        return 9, names["heli"][0]
     return None
 
 
@@ -35030,7 +36015,8 @@ def draw_cheats(ch, co, note):
            ("@", "dawn"),
            ("&", "a blackout"), fog_row(names),
            ("F1", " close")]
-    more = [("", "AND THE REST")] + [names[k] for k in CHEAT_MORE if k in names]
+    more = [("", "AND THE REST")] + [plane_row(names) if k == "pilot" else names[k]
+                                     for k in CHEAT_MORE if k in names]
     more.append(("\\", "storm far ahead"))
     more.append(("^", "launch a rocket"))
     more.append(("e", "a dark night"))      # the glowing sea; NIGHTS is full
@@ -43091,6 +44077,8 @@ BAR_HUD = (" %s, %s, facing %s  -  ad look round  -  1-4 order  -  x lift down  
            "  q quit ")
 ROOF_HUD = (" on the roof, %d floors up, %s, facing %s  -  ad look round  -  x takes the"
             " lift down  -  q quit ")
+HELI_ROOF_HUD = (" on the roof, %%d floors up, %%s, facing %%s  -  a helicopter on"
+                 " the pad: p flies it, $%d  -  x takes the lift down " % HELI_FARE)
 
 
 # --- the submarine -----------------------------------------------------------------
@@ -51871,6 +52859,7 @@ def main(stdscr):
     museum = None               # walking round the museum: a Museum
     aquarium = None             # and round the aquarium: an Aquarium
     atc = None                  # up in the control tower, a shift: an Atc
+    heli = None                 # flying a helicopter off the sky decks: a Heli
 
     def elsewhere():
         """Somewhere of its own, off the street: down a manhole, in a cab,
@@ -51885,7 +52874,7 @@ def main(stdscr):
                 or boat is not None or fishing is not None or shop is not None
                 or trip is not None or sub is not None or rocket is not None
                 or train is not None or museum is not None or aquarium is not None
-                or atc is not None)
+                or atc is not None or heli is not None)
     ledger = {"jumps": 0}       # what the city has seen you do, for the priest
     jackpot_pull = None         # the pull that last paid 777, so it is had once
     table = Blackjack(wallet)   # and the table on the other side
@@ -52144,6 +53133,7 @@ def main(stdscr):
                             auto = {}
                             wheel = None
                             on_roof = lift = None    # or you jump and stay up there
+                            heli, _heli_out[0] = None, None
                             sewer = None
                             if kind == "lair":
                                 sewer = new_sewer(cam_x, cam_z, yaw, now)
@@ -52164,6 +53154,11 @@ def main(stdscr):
                                 if site_ is not None:
                                     rocket = Spacecraft(site_, now)
                                     _crewed[0] = site_
+                            if kind == "heli":
+                                base_ = heli_base_at(cam_x, cam_z)
+                                if base_ is not None:
+                                    heli = Heli(base_, now)
+                                    _heli_out[0] = (base_["i"], base_["j"])
                             if kind == "pilot":
                                 home_ = zone_home("airport", int(cam_x // CELL),
                                                   int(cam_z // CELL))
@@ -52481,6 +53476,21 @@ def main(stdscr):
                     cam_x, cam_z, yaw = aqua_exit(aquarium.venue)
                     aquarium = None
                     note, note_at = "out of the doors and back in the street", now
+            elif heli is not None and key not in (ord("q"), CHEAT_KEY):
+                if key in (ord("z"), ord("Z")):
+                    _big_screens[0] = not _big_screens[0]     # big screens, off and on
+                elif heli.key(key, now) == "out":
+                    where_ = heli_leave(heli)
+                    if where_[0] == "roof":
+                        on_roof, yaw = where_[1], heli.heading
+                        note = "out on the roof - $%+d tonight" % heli.earned
+                    else:
+                        cam_x, cam_z, yaw = where_[1:]
+                        note = ("you come round outside the tower it came from"
+                                if where_[0] == "wake" else
+                                "out of the helicopter - $%+d tonight" % heli.earned)
+                    street, note_at = True, now
+                    heli, _heli_out[0] = None, None
             elif atc is not None and key not in (ord("q"), CHEAT_KEY):
                 if key in (ord("z"), ord("Z")):
                     _big_screens[0] = not _big_screens[0]     # big screens, off and on
@@ -53167,6 +54177,15 @@ def main(stdscr):
                     wallet.take(SHOW_FEE)
                 else:
                     note, note_at = "a show is $%d" % SHOW_FEE, now
+            elif (on_roof is not None and lift is None and heli_base(on_roof)
+                  and key in (ord("p"), ord("P"))):
+                if wallet.take(HELI_FARE):
+                    heli = Heli(on_roof, now)
+                    _heli_out[0] = (on_roof["i"], on_roof["j"])
+                    on_roof = None
+                    note, note_at = "into the helicopter: $%d" % HELI_FARE, now
+                else:
+                    note, note_at = "the helicopter is $%d" % HELI_FARE, now
             elif (on_roof is not None and on_roof.get("kind") != "party"
                   and key in (curses.KEY_DOWN, ord("s"), ord("S"))):
                 lift = {"up": False, "t0": now, "t": on_roof}
@@ -53421,6 +54440,11 @@ def main(stdscr):
             cam_x, cam_z, yaw = aqua_exit(aquarium.venue)
             aquarium = None
             note, note_at = "out of the doors and back in the street", now
+        if heli is not None:
+            heli.step(now)
+            if heli.pay:
+                wallet.give(heli.pay)       # a passenger, set down where they asked
+                heli.pay = 0
         if atc is not None:
             atc.step(now)
             if atc.pay:
@@ -53790,6 +54814,7 @@ def main(stdscr):
             hud = (LOFT_HUD % (sky_word(now, wet), compass_word(yaw))
                    if at_loft is not None
                    else (ESCAPE_ROOF_HUD if on_roof.get("kind") == "escape"
+                         else HELI_ROOF_HUD if heli_base(on_roof)
                          else ROOF_HUD) % (int(on_roof["height"] / FLOOR_H),
                                            sky_word(now, wet), compass_word(yaw)))
         elif wheel is not None:
@@ -54008,6 +55033,10 @@ def main(stdscr):
         elif street and aquarium is not None:
             ch, co = render_aquarium(aquarium, width, height, now)
             hud = AQUA_HUD % aquarium.hint()
+        elif street and heli is not None:
+            ch, co, v = render_heli(heli, width, height, now)
+            hud = HELI_HUD % ("out" if heli.state in ("landed", "spool", "crashed")
+                              else "down")
         elif street and atc is not None:
             ch, co = render_atc(atc, width, height, now)
             hud = ATC_HUD % atc.hint()

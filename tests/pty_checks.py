@@ -645,6 +645,23 @@ def cases(run, report):
         print("    not at the pier, or nothing came up")
         do_ok = False
     ok &= do_ok
+    # The helicopter: F on the panel straps you in on a sky deck's pad; the
+    # rotor spins up, up lifts her, the light and the view from outside, x
+    # sets her back down on the pad and x again is out on the roof - where p
+    # would hire her again.
+    UP = b"\x1bOA"
+    he_st, he_out = run([(F1, .5), (b"F", 2.0), (b"", 3.0)] + [(UP, .3)] * 2
+                        + [(b"", 3.0), (b"l", .5), (b"v", 1.5), (b"x", .5),
+                           (b"", 10.0), (b"x", 1.5), (b"", 1.0)], cols=300, rows=60)
+    he_plain = ANSI.sub(b"", he_out).decode("utf-8", "replace")
+    he_ok = report("the helicopter: F, up, the light, down on the pad, out", he_st,
+                   he_out)
+    if he_ok and he_out and not ("ROTOR" in he_plain and "Putting her down" in he_plain
+                                 and "out on the roof" in he_plain
+                                 and "a helicopter on the pad" in he_plain):
+        print("    not up, not down, or not out on the roof")
+        he_ok = False
+    ok &= he_ok
     # The control tower: } on the panel stands you at its door; in, pick the
     # first one, turn it right twice and climb it; then x and out on the apron.
     tw_st, tw_out = run([(F1, .5), (b"}", 1.5)] + [(b"w", .3)] * 6

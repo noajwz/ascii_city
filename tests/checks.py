@@ -208,7 +208,7 @@ for _, name, kind in ac.CHEAT_PLACES + ac.CHEAT_HIDDEN:
     if kind in ("inside", "clubdoor", "club", "ramen", "tower", "escape", "cinema",
                 "diner", "billboard", "highway", "arcade", "claw", "roofparty",
                 "exchange", "metro", "bar", "lowroof", "bowling", "lair", "pilot",
-                "karaoke", "minigolf"):
+                "karaoke", "minigolf", "heli"):
         # These are meant to put you nose to the door - and a club fronts an
         # alley on purpose, so there is nowhere to stand back to.
         continue
@@ -2145,7 +2145,10 @@ panel_keys_ = ([k_ for k_, _, _ in ac.CHEAT_PLACES] + [d_["key"] for d_ in ac.DI
 check("every key on the panel does one thing: no place hides a part of town",
       len(panel_keys_) == len(set(panel_keys_)),
       " ".join(sorted({k_ for k_ in panel_keys_ if panel_keys_.count(k_) > 1})))
-case_twins_ = {k_ for k_ in panel_keys_ if k_.isalpha() and k_.swapcase() in panel_keys_}
+# The one pair allowed: f the plane and F the helicopter, both flying, on one
+# row - no key without a twin was left on 2026-12-22.
+case_twins_ = {k_ for k_ in panel_keys_ if k_.isalpha() and k_.swapcase() in panel_keys_
+               and k_ not in "fF"}
 check("and no two differ only by case", not case_twins_, " ".join(sorted(case_twins_)))
 # x leaves, everywhere: from the doorway of each kind of place, a step out of
 # it and somewhere you can stand.
@@ -6843,6 +6846,271 @@ check("at 80x24 the strips fit beside the scope, and the HUD on the bottom row",
       all(len("".join(r_).rstrip()) <= 80 for r_ in s80_)
       and len(ac.ATC_HUD % "Dockside Tower") <= 80
       and all(c_ == " " for c_ in s80_[-1]))
+
+# --- the helicopter, off the sky decks ---------------------------------------------
+# Every sky deck has a pad; one in HELI_ODDS keeps a helicopter on it. Fly it
+# with held speed and height, land on another deck for the passenger's fare.
+pads_ = [t_ for t_ in ac.towers_about(x0, z0, 1500.0) if ac.heli_pad(t_)]
+bases_ = [t_ for t_ in pads_ if ac.heli_base(t_)]
+check("every sky deck has a pad, and about one in three a helicopter on it",
+      len(pads_) > 30 and 0.2 < len(bases_) / len(pads_) < 0.45
+      and all(t_.get("kind") is None for t_ in pads_ + bases_)
+      and not any(ac.heli_pad(t_) for t_ in ac.towers_about(x0, z0, 1500.0)
+                  if t_.get("kind") == "bar"),
+      "%d of %d" % (len(bases_), len(pads_)))
+hsp = ac.find_place(x0, z0, "heli")
+hb = ac.heli_base_at(hsp[0], hsp[1])
+check("F on the panel stands you at a helicopter base's door, and that is its tower",
+      hb is not None and ac.heli_base(hb) and ac.can_stand(*hsp[:2])
+      and ac.find_place(x0, z0, "pilot") != hsp)
+
+
+def heli_run_(h_, secs_, hz_=30.0, each_=None):
+    t_ = h_.clock
+    for _ in range(int(secs_ * hz_)):
+        t_ += 1.0 / hz_
+        if each_ is not None:
+            each_(h_, t_)
+        h_.step(t_)
+    return t_
+
+
+UP_, DN_ = ac.curses.KEY_UP, ac.curses.KEY_DOWN
+hh_ = ac.Heli(hb, 100.0, seed=3)
+alt0_ = hh_.alt
+hh_.key(UP_, 100.0)
+heli_run_(hh_, ac.HELI_SPOOL - 0.5)
+still_ = hh_.state == "spool" and hh_.alt == alt0_
+heli_run_(hh_, 4.0)
+check("on the pad the rotor comes up to speed first; then up lifts her off",
+      still_ and hh_.state == "air" and abs(hh_.alt - (alt0_ + ac.HELI_UP)) < 0.5)
+for _ in range(3):
+    hh_.key(ord("w"), hh_.clock)
+heli_run_(hh_, 6.0)
+fast_ = abs(hh_.v - 3 * ac.HELI_STEP) < 0.2
+hh_.key(ord(" "), hh_.clock)
+heli_run_(hh_, 6.0)
+check("w holds a speed, and space the hover, at the height it is at",
+      fast_ and abs(hh_.v) < 0.1 and abs(hh_.vy) < 0.2)
+h0_ = hh_.heading
+hh_.key(ord("d"), hh_.clock)
+heli_run_(hh_, 1.5)
+turned_ = ac._wrap_pi(hh_.heading - h0_)
+h1_ = hh_.heading
+heli_run_(hh_, 1.0)
+check("a tap of d turns her right a little, and she stops turning by herself",
+      0.1 < turned_ < 0.6 and hh_.heading == h1_, "%.2f" % turned_)
+# x in the air: down on whatever is under you - here, its own pad.
+hh_ = ac.Heli(hb, 100.0, seed=3)
+heli_run_(hh_, ac.HELI_SPOOL + 0.2)
+hh_.key(UP_, hh_.clock)
+hh_.key(UP_, hh_.clock)
+heli_run_(hh_, 4.0)
+hh_.key(ord("x"), hh_.clock)
+heli_run_(hh_, 12.0)
+check("x in the air puts her down on what is under you, softly",
+      hh_.state == "landed" and hh_.grade[0] == "BUTTER"
+      and abs(hh_.alt - hb["height"]) < 1e-6 and "sky deck's pad" in hh_.said)
+lv_ = ac.heli_leave(hh_)
+check("and x again climbs out onto that sky deck's roof",
+      hh_.key(ord("x"), hh_.clock) == "out" and lv_[0] == "roof"
+      and (lv_[1]["i"], lv_[1]["j"]) == (hb["i"], hb["j"]))
+
+
+def heli_fly_to_(h_, tx_, tz_, alt_=None):
+    """A careful pilot: up over everything, across, and straight down."""
+    def each_(h2_, t_):
+        dx_, dz_ = tx_ - h2_.x, tz_ - h2_.z
+        d_ = math.hypot(dx_, dz_)
+        if h2_.state == "air":
+            if d_ > 0.3:
+                h2_.heading = math.atan2(dx_, dz_)
+            h2_.want_v = max(0.0, min(ac.HELI_TOP, d_ * 0.4))
+            if d_ < 0.6 and abs(h2_.v) < 0.5:
+                h2_.want_alt = 0.0
+    if alt_ is not None:
+        h_.want_alt = alt_
+    for _ in range(300):
+        heli_run_(h_, 1.0, each_=each_)
+        if h_.state != "air":
+            break
+
+
+hh_ = ac.Heli(hb, 100.0, seed=3)
+dest_ = hh_.dest
+fare_ = ac.heli_fare(hb, dest_)
+heli_run_(hh_, ac.HELI_SPOOL + 0.2)
+hh_.want_alt = 180.0
+heli_run_(hh_, 25.0)
+heli_fly_to_(hh_, (dest_["i"] + 0.5) * ac.CELL, (dest_["j"] + 0.5) * ac.CELL)
+check("a passenger for another deck: set down on its pad and they pay the fare",
+      dest_ is not None and hh_.state == "landed" and hh_.trips == 1
+      and hh_.pay == fare_ + 15 and hh_.earned == hh_.pay
+      and hh_.dest is not None and (hh_.dest["i"], hh_.dest["j"]) != (
+          dest_["i"], dest_["j"])
+      and ac.HELI_TRIP[0] <= math.hypot((dest_["i"] - hb["i"]) * ac.CELL,
+                                        (dest_["j"] - hb["j"]) * ac.CELL)
+      <= ac.HELI_TRIP[1], hh_.said)
+trips_ = [ac.heli_trip(b_, s_) for b_ in bases_[:10] for s_ in range(6)]
+check("and there is nearly always someone waiting for somewhere, and always the same",
+      sum(1 for d_ in trips_ if d_ is not None) >= len(trips_) * 0.9
+      and ac.heli_trip(bases_[0], 4) is ac.heli_trip(bases_[0], 4))
+# Into a building at speed, nudged into one slowly, the river, a roof, the street.
+tall_ = None
+for di_ in range(1, 40):
+    for dj_ in (0,):
+        ti_, tj_ = hb["i"], hb["j"] - di_
+        if not ac.is_open(ti_, tj_) and ac.lot(ti_, tj_)["height"] > 20.0:
+            tall_ = (ti_, tj_)
+            break
+    if tall_:
+        break
+hh_ = ac.Heli(hb, 100.0, seed=3)
+hh_.state, hh_.heading = "air", math.pi            # south, towards it
+hh_.x, hh_.z = (tall_[0] + 0.5) * ac.CELL, (tall_[1] + 3.5) * ac.CELL
+hh_.alt = hh_.want_alt = ac.lot(*tall_)["height"] - 8.0
+hh_.v = hh_.want_v = 20.0
+heli_run_(hh_, 4.0)
+wall_ = hh_.state == "crashed" and "Into a building" in hh_.wreck
+hh_ = ac.Heli(hb, 100.0, seed=3)
+hh_.state, hh_.heading = "air", math.pi
+hh_.x, hh_.z = (tall_[0] + 0.5) * ac.CELL, (tall_[1] + 2.0) * ac.CELL
+hh_.alt = hh_.want_alt = ac.lot(*tall_)["height"] - 8.0
+hh_.v, hh_.want_v = 0.0, 2.0
+heli_run_(hh_, 6.0)
+check("flown into a building's side it is a wreck; nudged into one, it stops",
+      wall_ and hh_.state == "air" and hh_.v == 0.0 and "wall" in hh_.said,
+      str(tall_))
+rv_i_ = next(i_ for i_ in range(int(x0 // ac.CELL), int(x0 // ac.CELL) + 400, 3)
+             if ac.heli_wet(i_, int(ac.river_centre(i_))))
+hh_ = ac.Heli(hb, 100.0, seed=3)
+hh_.state = "air"
+hh_.x, hh_.z = (rv_i_ + 0.5) * ac.CELL, (int(ac.river_centre(rv_i_)) + 0.5) * ac.CELL
+hh_.alt, hh_.want_alt, hh_.v, hh_.want_v = 8.0, 0.0, 0.0, 0.0
+heli_run_(hh_, 20.0)
+wet_ = hh_.state == "crashed" and "float" in hh_.wreck
+hh_ = ac.Heli(hb, 100.0, seed=3)
+hh_.state, hh_.heading = "air", 0.0
+hh_.x, hh_.z = hsp[0], hsp[1]                      # over the street at its door
+hh_.alt, hh_.want_alt, hh_.v, hh_.want_v = 1.0, 0.0, 15.0, 15.0
+heli_run_(hh_, 3.0)
+check("down onto the water, or onto the street still moving: a wreck either way",
+      wet_ and hh_.state == "crashed" and hh_.wreck.startswith(("Down on", "Into")),
+      hh_.wreck)
+wk_ = ac.heli_leave(hh_)
+check("and x after a wreck brings you round outside the tower it came from",
+      hh_.key(ord("x"), hh_.clock) == "out" and wk_[0] == "wake"
+      and ac.can_stand(wk_[1], wk_[2])
+      and (ac.heli_base_at(wk_[1], wk_[2]) or {}).get("i") == hb["i"]
+      and ac.heli_base_at(wk_[1], wk_[2])["j"] == hb["j"])
+roof_ = next((i_, j_) for i_ in range(hb["i"] - 20, hb["i"] + 20)
+             for j_ in range(hb["j"] - 20, hb["j"] + 20)
+             if not ac.is_open(i_, j_) and ac.tower_here(i_, j_) is None
+             and 10.0 < ac.lot(i_, j_)["height"] < 40.0
+             # with room for the rotor: nothing round it much taller
+             and all(ac.heli_surface((i_ + 0.5) * ac.CELL + a_, (j_ + 0.5) * ac.CELL
+                                     + b_) < ac.lot(i_, j_)["height"] + 2.0
+                     for a_ in (-4.0, 0.0, 4.0) for b_ in (-4.0, 0.0, 4.0)))
+hh_ = ac.Heli(hb, 100.0, seed=3)
+hh_.state = "air"
+hh_.x, hh_.z = (roof_[0] + 0.5) * ac.CELL, (roof_[1] + 0.5) * ac.CELL
+hh_.alt = ac.lot(*roof_)["height"] + 4.0
+hh_.want_alt, hh_.v, hh_.want_v = 0.0, 0.0, 0.0
+heli_run_(hh_, 12.0)
+check("on an ordinary roof she lands, but nobody gets out there",
+      hh_.state == "landed" and hh_.key(ord("x"), hh_.clock) is None
+      and "No way down" in hh_.said)
+street_ = next((i_, j_) for i_ in range(hb["i"] - 9, hb["i"] + 9)
+               for j_ in range(hb["j"] - 9, hb["j"] + 9)
+               if ac.road_at(i_, j_) and ac.is_open(i_, j_)
+               and all(ac.heli_surface((i_ + 0.5 + a_) * ac.CELL,
+                                       (j_ + 0.5 + b_) * ac.CELL) == 0.0
+                       for a_ in (-1, 0, 1) for b_ in (-1, 0, 1)))
+hh_ = ac.Heli(hb, 100.0, seed=3)
+hh_.state = "air"
+hh_.x, hh_.z = (street_[0] + 0.5) * ac.CELL, (street_[1] + 0.5) * ac.CELL
+hh_.alt, hh_.want_alt, hh_.v, hh_.want_v = 6.0, 0.0, 0.0, 0.0
+heli_run_(hh_, 14.0)
+st_ = ac.heli_leave(hh_)
+check("in the street she lands, and you climb out where you can stand",
+      hh_.state == "landed" and hh_.key(ord("x"), hh_.clock) == "out"
+      and st_[0] == "street" and ac.can_stand(st_[1], st_[2]))
+# What it looks like: the searchlight, the pads, the helicopter, the panel.
+fl0_, bu0_ = ac.FLASH, ac.BULB
+ac.FLASH, ac.BULB = 1021, 1022
+hh_ = ac.Heli(hb, 100.0, seed=3)
+heli_run_(hh_, ac.HELI_SPOOL + 0.2)
+hh_.want_alt = hb["height"] + 30.0
+heli_run_(hh_, 12.0)
+
+
+def lit_(h_):
+    g_, c_, _ = ac.render_heli(h_, 160, 45, h_.clock)
+    return sum(1 for r_ in c_[:30] for x_ in r_ if x_ in (1021, 1022))
+
+
+dark_ = lit_(hh_)
+hh_.key(ord("l"), hh_.clock)
+lit2_ = lit_(hh_)
+ac.FLASH, ac.BULB = fl0_, bu0_
+check("l is the searchlight: a spot out ahead, lighting what it falls on",
+      lit2_ > dark_ + 40, "%d against %d" % (lit2_, dark_))
+gr0_ = ac.ROU_GREEN
+ac.ROU_GREEN = 1023
+pv_ = ac.View((hb["i"] + 0.5) * ac.CELL, (hb["j"] - 6.5) * ac.CELL, 0.0, 120, 36,
+              eye=hb["height"] + 12.0)
+pv_.horizon = 4
+blank_ = ([[" "] * 120 for _ in range(36)], [[0] * 120 for _ in range(36)])
+pw_ = ([None] * 120, [0] * 120, [0] * 120, None, [[] for _ in range(120)])
+ac.draw_helipads(blank_[0], blank_[1], pv_, pw_, 400.5)
+pad_txt_ = "\n".join("".join(r_) for r_ in blank_[0])
+ac._heli_out[0] = (hb["i"], hb["j"])
+blank2_ = ([[" "] * 120 for _ in range(36)], [[0] * 120 for _ in range(36)])
+ac.draw_helipads(blank2_[0], blank2_[1], pv_, pw_, 400.5)
+ac._heli_out[0] = None
+ac.ROU_GREEN = gr0_
+check("from up high a pad is an H and its lights; on a base, the helicopter, "
+      "unless you have it",
+      ("H" in pad_txt_ or ":" in pad_txt_) and "=" in pad_txt_
+      and sum(c_ != " " for r_ in blank_[0] for c_ in r_)
+      > sum(c_ != " " for r_ in blank2_[0] for c_ in r_) + 10)
+hh_ = ac.Heli(hb, 100.0, seed=3)
+cp_ = "\n".join("".join(r_) for r_ in ac.render_heli(hh_, 120, 36, 100.5)[0])
+check("in the cockpit: the bubble, speed and height, the heading, the map, the trip",
+      all(w_ in cp_ for w_ in ("SPEED kt", "HEIGHT ft", "HEADING", "MAP",
+                               "TO  the sky deck", "ROTOR")) and "^" in cp_)
+ok_ = True
+for w_, h_ in ((40, 14), (60, 20), (80, 24), (97, 31), (120, 36), (299, 87),
+               (300, 90), (451, 133)):
+    for out_ in (False, True):
+        for crash_ in (False, True):
+            hh_ = ac.Heli(hb, 100.0, seed=3)
+            hh_.outside = out_
+            if crash_:
+                hh_._wreck("wall", 101.0, hh_.x, hh_.z)
+            try:
+                g_ = ac.render_heli(hh_, w_, h_, 102.0)[0]
+                ok_ &= len(g_) == h_ and all(len(r_) == w_ for r_ in g_)
+            except Exception as e_:                     # noqa: BLE001
+                ok_ = False
+                print("   ", w_, h_, out_, crash_, repr(e_))
+hh_ = ac.Heli(hb, 100.0, seed=3)
+check("it draws at every size, inside and out, and wrecked",
+      ok_ and "WRECK" in "\n".join("".join(r_) for r_ in ac.render_heli(
+          hh_ if hh_._wreck("hard", 101.0, hh_.x, hh_.z) is None else hh_,
+          120, 36, 102.0)[0]))
+hh_ = ac.Heli(hb, 100.0, seed=3)
+bg_ = "\n".join("".join(r_) for r_ in ac.render_heli(hh_, 300, 90, 100.5)[0])
+sm_ = "\n".join("".join(r_) for r_ in ac.render_heli(hh_, 160, 45, 100.5)[0])
+ac._big_screens[0] = False
+zz_ = "\n".join("".join(r_) for r_ in ac.render_heli(hh_, 300, 90, 100.5)[0])
+ac._big_screens[0] = True
+check("on a big window the speed and height go up in block letters, and z takes "
+      "them down", "###" in bg_.split("SPEED kt")[1][:2000] and "###" not in
+      sm_.split("SPEED kt")[1][:600] and "###" not in zz_.split("SPEED kt")[1][:600])
+check("the HUD fits 80 columns with the money in front of it",
+      len(" $1000 " + ac.HELI_HUD % "down") <= 80
+      and len(ac.HELI_ROOF_HUD % (30, "clear", "north")) > 40)
 
 # --- what hides behind a building, up high ------------------------------------------
 # A low building near you, rows 20 to 29, and a tall one behind it showing over

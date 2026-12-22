@@ -49,3 +49,6 @@ tilt, and a top floor seventy units up only drops onto a thirty-row screen from 
 `MAX_VIEW` follows a wall — zero of 192 street views around a tower saw it. From another sky deck's
 roof it is everywhere: 28 of 32 views, every tower in reach telling you the weather. So the street
 gets it at the door instead: SKY DECK over the lobby is lit in the crown's colour.
+
+Every sky deck's roof has a helicopter pad, and one in three a helicopter on it that `p` on the
+roof hires - see The helicopter, off the sky decks.

@@ -86,6 +86,7 @@ or change something. Notes cross-reference each other by title ("see The univers
 - `manholes.md` - Manholes, and the tunnels under the streets
 - `temple.md` - The temple, and the word of God
 - `sky-deck.md` - The sky deck
+- `helicopter.md` - The helicopter, off the sky decks
 - `landmark.md` - The landmark, and the party on its roof
 - `bowling-alley.md` - The bowling alley
 - `karaoke-bar.md` - The karaoke bar

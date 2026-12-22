@@ -70,6 +70,10 @@ fog night, and she comes out of the fog in four seconds - see The Flying Dutchma
 is full too): before the tower's door, facing it - see The control tower, working the traffic.
 That was the last key with no case twin; `second_key()` puts a shared row's second key where it
 goes. Anything new on the panel now needs a row given up or shared, and a key with a twin.
+**`F`, the helicopter** (AND THE REST, on the plane's row - "f plane  F heli"): onto the pad of
+the nearest sky deck with a helicopter, strapped in - see The helicopter, off the sky decks. The
+one case pair on the panel that is allowed, because both are flying something; the plane's
+entry is "the plane" now, so that the panel check finds it on the shared row.
 
 **Four columns** (`draw_cheats()`): NIGHTLIFE (the raves, the Strip, lemonade, the
 stargazer, closing time), MONEY and VIEWS; the PARTS OF TOWN (the districts `1`–`8`, then `9`
