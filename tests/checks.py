@@ -28,7 +28,7 @@ ac.COAST = False
 # is no beach for the taxi or the checks' jumps to find.
 COAST_KINDS = ("beach", "seapier", "seawheel", "launchpad", "mission",
                "harbour", "gangway", "marina", "piertackle", "herring", "subpen",
-               "rocket", "deepone", "dutchman")
+               "rocket", "deepone", "dutchman", "splashdown")
 coast_jumps_ = [p_ for p_ in ac.CHEAT_HIDDEN if p_[2] in COAST_KINDS]
 coast_panel_ = [p_ for p_ in ac.CHEAT_PLACES if p_[2] in COAST_KINDS]
 ac.CHEAT_PLACES[:] = [p_ for p_ in ac.CHEAT_PLACES if p_[2] not in COAST_KINDS]
@@ -13604,6 +13604,77 @@ check("and the old boys at the tackle shop, and a letter in a bottle, know of he
 ac.rain_intensity = rain0_
 ac._night_skip, ac._dutch_at[0] = sk_d, None
 ac._night_cache.clear()
+
+# --- splashdown, and the boat out to you ------------------------------------------
+# Home under the chutes: down in the sea off the nearest harbour, the Salty
+# Herring comes out for you, alongside x climbs across, and she brings you in.
+lp_ = ac.find_place(x0, z0, "launchpad")
+rh_ = ac.recovery_harbour(lp_[0], lp_[1])
+res_ = ("SPLASHDOWN", "Home from orbit. A boat is on its way.", 0.0, 500)
+rc_ = ac.Recovery(rh_, res_, 400.0, seed=4)
+bx_, bz_ = ac.herring_berth(rh_)
+check("splashdown: in the sea, off the nearest harbour, out past its quay",
+      rh_ is not None and ac.coast_kind(int(rc_.x // ac.CELL), int(rc_.z // ac.CELL))
+      == "sea" and rc_.x > bx_ + 300.0 and abs(rc_.z - bz_) <= ac.RECOVERY_SIDE + 1.0
+      and all(ac.coast_kind(int(rc2_.x // ac.CELL), int(rc2_.z // ac.CELL)) == "sea"
+              for rc2_ in (ac.Recovery(rh_, res_, 400.0, seed=s_) for s_ in range(12))))
+p0_ = rc_.boat(400.0 + ac.RECOVERY_WAIT - 1.0)
+p1_ = rc_.boat(400.0 + ac.RECOVERY_WAIT + rc_.dur)
+check("the Herring waits at her berth, then comes out to lie alongside",
+      math.hypot(p0_[0] - bx_, p0_[1] - bz_) < 1.0
+      and abs(math.hypot(p1_[0] - rc_.x, p1_[1] - rc_.z) - math.hypot(
+          3.0, ac.RECOVERY_BY)) < 1.5 and 20.0 < rc_.dur < 80.0, "%.0f s" % rc_.dur)
+t_ = 400.0
+while rc_.phase == "wait" and t_ < 600.0:
+    t_ += 0.25
+    rc_.step(t_)
+along_ = rc_.phase == "alongside" and "Alongside" in rc_.said
+rc_.key(ord("x"), t_)
+home_ = rc_.phase == "home"
+while rc_.phase == "home" and t_ < 800.0:
+    t_ += 0.25
+    rc_.step(t_)
+ax_, az_, ay_ = rc_.ashore_at()
+check("alongside, x climbs across; she takes you in, and you step off on the quay",
+      along_ and home_ and rc_.phase == "ashore" and ac.can_stand(ax_, az_)
+      and math.hypot(ax_ - ac.herring_plank(rh_)[0],
+                     az_ - ac.herring_plank(rh_)[1]) < 3.0
+      and rc_.pay == 500)
+rc_ = ac.Recovery(rh_, res_, 400.0, seed=4)
+once_ = rc_.key(ord("x"), 401.0) is None and rc_.phase == "wait" and "again" in rc_.said
+check("x once while you wait warns you; twice and the Cap'n tows you straight in",
+      once_ and rc_.key(ord("x"), 402.0) == "ashore" and rc_.phase == "ashore")
+lines_ = {"phase": "out", "t0": 0.0, "dur": 30.0, "look": 0.0,
+          "route": ac.expedition_route(rh_, ac.EXPEDITIONS[0])}
+vy_ = "\n".join("".join(r_) for r_ in ac.render_voyage(lines_, 120, 36, 6.0)[0])
+check("and the fishing trips' captain still says the fishing trips' lines",
+      any(l_[:20] in vy_ for l_ in ac.CAP_AWAY + ac.PARROT))
+ok_ = True
+for w_, h_ in ((40, 14), (60, 20), (80, 24), (97, 31), (120, 36), (299, 87),
+               (300, 90), (451, 133)):
+    for when_, mode_ in ((1.0, "o"), (2.0, "p"), (20.0, "o"), (30.0, "p"), (50.0, "o"),
+                         (60.0, "h")):
+        rc_ = ac.Recovery(rh_, res_, 400.0, seed=4)
+        rc_.outside = mode_ != "p"
+        t_ = 400.0
+        while t_ < 400.0 + when_:
+            t_ += 0.5
+            rc_.step(t_)
+            if mode_ == "h" and rc_.phase == "alongside":
+                rc_.key(ord("x"), t_)
+        try:
+            g_ = ac.render_recovery(rc_, w_, h_, t_)[0]
+            ok_ &= len(g_) == h_ and all(len(r_) == w_ for r_ in g_)
+        except Exception as e_:                         # noqa: BLE001
+            ok_ = False
+            print("   ", w_, h_, when_, mode_, repr(e_))
+check("it draws at every size, outside, through the porthole, and going in", ok_)
+rc_ = ac.Recovery(rh_, res_, 400.0, seed=4)
+sm_ = "\n".join("".join(r_) for r_ in ac.render_recovery(rc_, 160, 45, 402.0)[0])
+bg_ = "\n".join("".join(r_) for r_ in ac.render_recovery(rc_, 300, 90, 402.0)[0])
+check("the flight's word over it at first - in block letters on a big window",
+      "SPLASHDOWN" in sm_ and "SPLASHDOWN" not in bg_ and "###" in bg_[:300 * 12]
+      and "CAP'N REDGILL" in sm_ and "_____" in sm_)
 
 # --- the long walk ----------------------------------------------------------------
 # J: past everything there is to walk past - the coast, the woods, the strip,

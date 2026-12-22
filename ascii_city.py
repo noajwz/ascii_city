@@ -34735,6 +34735,7 @@ CHEAT_HIDDEN = [
     ("(", "fountain show", "fountain"), ('"', "the library", "library"),
     (".", "a flight", "flight"), ("z", "the museum", "museum"),
     ("Q", "the aquarium", "aquarium"), ("U", "the stadium", "stadium"),
+    ("R", "a splashdown", "splashdown"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -35798,6 +35799,11 @@ def find_place(x, z, kind):
         return find_place(x, z, "flight")
     if kind == "heli":
         return _heli_spot(x, z)
+    if kind == "splashdown":
+        h = recovery_harbour(x, z) if COAST else None
+        if h is None:
+            return None
+        return Recovery(h, ("", "", 0.0, 0), 0.0, seed=0).ashore_at()
     if kind == "highway":
         return _hwy_spot(x, z)
     if kind == "el":
@@ -40465,7 +40471,7 @@ def render_voyage(trip, width, height, now):
     for x in range(width):                       # the rail across in front of you
         ch[deck][x], co[deck][x] = "=", ROU_RED
         ch[height - 1][x], co[height - 1][x] = (" " if x % 6 else "|"), CURB
-    lines = CAP_AWAY if trip["phase"] == "out" else CAP_HOME
+    lines = trip.get("lines") or (CAP_AWAY if trip["phase"] == "out" else CAP_HOME)
     n = int((now - trip["t0"]) / 5.0)
     say = (PARROT[n // 2 % len(PARROT)] if n % 4 == 3 else lines[n % len(lines)])
     who = "PARROT" if say.startswith("SQUAWK") else CAPTAIN.upper()
@@ -40475,6 +40481,355 @@ def render_voyage(trip, width, height, now):
     _text(ch, co, deck - 1, max(1, width // 2 - len(line) // 2), line[:width - 2],
           ROU_GREEN if who == "PARROT" else GOLD)
     return ch, co, v
+
+
+# --- splashdown, and the boat out to you ----------------------------------------
+# Asked for on 2026-12-22, from a list of ideas for space: "I like the
+# splashdown idea for sure". Coming home under the chutes used to end on the
+# flight's last screen, and x put you back at the foot of the causeway. Now
+# you come down in the sea off the nearest harbour, in the city's own sea, and
+# wait: the capsule rides the swell with its chutes spread on the water, its
+# beacon going and the green dye going out round it, and Cap'n Redgill comes
+# out for you in the Salty Herring with his light on you. Alongside, x climbs
+# across, and he brings you in to the quay, grumbling. Paid on the quay.
+RECOVERY_OUT = 520.0    # how far out past the harbour's quay the capsule comes down
+RECOVERY_SIDE = 160.0   # and up or down the coast from it, either way
+RECOVERY_WAIT = 8.0     # seconds on the radio before the Herring casts off
+RECOVERY_SPEED = 15.0   # her speed out and back, units a second
+RECOVERY_BY = 14.0      # she lies this far off the capsule, alongside
+RECOVERY_CAM = 16.0     # the view from outside: this far out to sea from it
+CAPSULE_ART = [
+    "   _   ",
+    "  /#\\  ",
+    " /###\\ ",
+    "/##o##\\",
+    "|_____|",
+]
+CAPSULE_LIT = [
+    "       ",
+    "       ",
+    "       ",
+    "   o   ",
+    "       ",
+]
+CAP_SPLASH = [
+    "Rocket! Rocket, this be the Salty Herring. I see yer chutes. Sit tight.",
+    "Arr, ye came down in me herring grounds. Mind the herring.",
+    "Mission control says yer a hero. I says yer a fishing hazard.",
+    "Keep yer hatch shut, matey. The sea gets in everywhere. Ask me socks.",
+    "I've pulled up boots, a bicycle and a piano. Never an astronaut. Till now.",
+]
+CAP_SPLASH_PARROT = ["SQUAWK! ONE SMALL STEP!", "SQUAWK! SPLASHDOWN!",
+                     "SQUAWK! PIECES OF SPACE!"]
+CAP_ALONGSIDE = "Alongside! Pop yer hatch and step across - x - and mind the gap!"
+CAP_RIDE = [
+    "Welcome aboard. Wipe yer space boots.",
+    "So. Space. Any fish up there? No? Then what's the point of it.",
+    "Ye smell of scorched tin, matey. 'Tis not unpleasant.",
+    "Mission control radioed. They want the capsule back. I said finders keepers.",
+    "There's cocoa in the wheelhouse. Space cocoa, I'm calling it now. Ten dollars.",
+    "Me granddad saw the first rocket go up. Said it'd never catch on.",
+]
+CAP_ASHORE = "Here we be. Off ye go, rocket - and next time, land on the beach."
+RECOVERY_HUD = " splashdown  -  %s  -  v the view, x %s "
+
+
+def recovery_site(h, seed):
+    """Where the capsule comes down: in the sea off this harbour, out past
+    the end of its quay, a little up or down the coast."""
+    r0, end = h
+    bx, bz = herring_berth(h)
+    side = ((_mix(seed, r0, 7101) % 2001) / 1000.0 - 1.0) * RECOVERY_SIDE
+    x, z = (end + 1) * CELL + RECOVERY_OUT, bz + side
+    for _ in range(40):
+        if coast_kind(int(x // CELL), int(z // CELL)) == "sea":
+            break
+        x += 20.0
+    return x, z
+
+
+def recovery_route(h, x, z):
+    """The Herring's way out to the capsule: off her berth, past the end of
+    the quay and out, to lie RECOVERY_BY off it, up or down the coast."""
+    bx, bz = herring_berth(h)
+    r0, end = h
+    qx = (end + 1) * CELL + 25.0
+    # Beside it seen from out at sea, on the harbour's side: lying between it
+    # and the shore, she was drawn over it.
+    tx, tz = x - 3.0, z + (RECOVERY_BY if bz > z else -RECOVERY_BY)
+    pts = [(bx, bz), (bx + 40.0, bz), (qx + 60.0, bz + (tz - bz) * 0.2),
+           (qx + 60.0 + (tx - qx - 60.0) * 0.6, bz + (tz - bz) * 0.7), (tx, tz)]
+    line = _catmull(pts, 10.0)
+    along = [0.0]
+    for (ax, az), (cx, cz) in zip(line, line[1:]):
+        along.append(along[-1] + math.hypot(cx - ax, cz - az))
+    return line, along
+
+
+def recovery_harbour(x, z):
+    """The harbour the boat comes from: the nearest one along the coast."""
+    best = None
+    for h in near_harbours(x, z, HARBOUR_GAP * CELL):
+        bx, bz = herring_berth(h)
+        d = abs(bz - z)
+        if best is None or d < best[0]:
+            best = (d, h)
+    return None if best is None else best[1]
+
+
+class Recovery:
+    """After a splashdown: the capsule in the sea, the Herring coming for you,
+    and the ride in. A function of the clock, and of x."""
+
+    def __init__(self, h, result, now, seed=None):
+        self.h = h
+        self.result = result                # the flight's (headline, words, at, pay)
+        self.pay = result[3]
+        self.seed = int(now * 1000.0) if seed is None else seed
+        self.x, self.z = recovery_site(h, self.seed)
+        self.t0 = now
+        self.phase = "wait"                 # wait, alongside, home, ashore
+        self.outside = True
+        self.route = recovery_route(h, self.x, self.z)
+        self.dur = self.route[1][-1] / RECOVERY_SPEED
+        self.boat_t0 = now + RECOVERY_WAIT
+        self.skip_at = -1e9
+        self.home = None
+        self.said, self.said_at = "", now
+
+    def say(self, line, now):
+        self.said, self.said_at = line, now
+
+    def boat(self, now):
+        """Where the Herring is, and which way she is heading."""
+        if self.phase == "wait":
+            u = max(0.0, min(1.0, (now - self.boat_t0) / self.dur))
+        else:
+            u = 1.0
+        return route_pose(self.route, u)
+
+    def step(self, now):
+        if self.phase == "wait" and now >= self.boat_t0 + self.dur:
+            self.phase, self.alongside_at = "alongside", now
+            self.say(CAP_ALONGSIDE, now)
+        elif self.phase == "home" and now - self.home["t0"] >= self.home["dur"]:
+            self.phase = "ashore"
+            self.say(CAP_ASHORE, now)
+
+    def board(self, now):
+        """Across onto the Herring, and in to the quay."""
+        line, along = self.route
+        back = (list(reversed(line)), [along[-1] - a for a in reversed(along)])
+        self.phase = "home"
+        self.home = {"route": back, "t0": now, "dur": self.dur * 0.8, "look": 0.0,
+                     "phase": "home", "lines": CAP_RIDE}
+
+    def key(self, key, now):
+        """A key out on the water; "ashore" when you are back on the quay."""
+        if key in (27, ord("x"), ord("X")):
+            if self.phase == "alongside":
+                self.board(now)
+                return None
+            if self.phase == "home" or now - self.skip_at < 3.0:
+                self.phase = "ashore"       # in, without the ride
+                return "ashore"
+            self.skip_at = now
+            self.say("x again and the Cap'n tows ye straight in.", now)
+            return None
+        if key in (ord("v"), ord("V")) and self.phase in ("wait", "alongside"):
+            self.outside = not self.outside
+        elif key in (curses.KEY_LEFT, ord("a"), curses.KEY_RIGHT, ord("d")) and (
+                self.phase == "home"):
+            d = -0.35 if key in (curses.KEY_LEFT, ord("a")) else 0.35
+            self.home["look"] = max(-1.6, min(1.6, self.home["look"] + d))
+        return None
+
+    def ashore_at(self):
+        """Where you step off: the end of the quay, facing the town."""
+        px, pz = herring_plank(self.h)
+        return px - 1.5, pz, -math.pi * 0.5
+
+    def radio(self, now):
+        """What the Cap'n is saying: on the radio while he comes."""
+        if self.said and now - self.said_at < 5.0:
+            return CAPTAIN.upper(), self.said
+        n = int((now - self.t0) / 5.5)
+        if n % 4 == 3:
+            return "PARROT", CAP_SPLASH_PARROT[n // 4 % len(CAP_SPLASH_PARROT)]
+        return CAPTAIN.upper(), CAP_SPLASH[n % len(CAP_SPLASH)]
+
+
+def capsule_bob(rc, now):
+    """How high the capsule rides on the swell, and how it rolls."""
+    t = now - rc.t0
+    drop = max(0.0, 1.0 - t / 2.5)          # it goes in deep, then comes up
+    return (0.35 * math.sin(now * 0.9 + rc.x) + 0.12 * math.sin(now * 2.1) - 1.2 * drop,
+            0.08 * math.sin(now * 0.7 + 1.0))
+
+
+def draw_capsule(ch, co, v, walls, rc, now, wet):
+    """The capsule in the sea: scorched, riding the swell, its beacon going;
+    the three chutes spread out on the water downwind of it; the green dye
+    going out round it; and the splash it made, at first."""
+    t = now - rc.t0
+    bob, _ = capsule_bob(rc, now)
+    x, z = rc.x, rc.z
+    # The dye: a green slick, wider as the minutes go.
+    reach = min(22.0, 3.0 + t * 0.5)
+    for n in range(int(20 + reach * 6)):
+        m = _mix(n, rc.seed & 0xFFFF, 7103)
+        a = (m % 6283) / 1000.0
+        r = reach * math.sqrt(((m >> 12) % 1000) / 1000.0)
+        if r < 2.2:
+            continue
+        wob = 0.4 * math.sin(now * 0.8 + n)
+        put_point(ch, co, v, walls, x + math.cos(a) * r + wob, 0.05,
+                  z + math.sin(a) * r, "~" if (m >> 3) & 1 else "-",
+                  ROU_GREEN if (m >> 4) & 3 else mus("lime"))
+    # The chutes, three of them, flat on the water a way off downwind.
+    # Off to the side, not between it and you from out at sea, where the
+    # first try put them: there they were a mess of dots in your face.
+    for k, (dx, dz) in enumerate(((-1.0, -8.5), (1.5, -11.0), (-2.5, 9.0))):
+        cx, cz = x + dx, z + dz
+        for n in range(14):
+            a = n / 13.0 * math.pi
+            px = cx + math.cos(a) * 2.4
+            pz = cz + math.sin(a) * 1.4 - 0.7
+            put_point(ch, co, v, walls, px, 0.15 + 0.1 * math.sin(now + n + k), pz,
+                      "~", mus("orange") if (n + k) % 2 else SNOW)
+        for n in range(4):                  # and the lines back to the capsule
+            f = (n + 1) / 5.0
+            put_point(ch, co, v, walls, x + dx * f, 0.3, z + dz * f, ".", CONCRETE)
+    blit_sprite(ch, co, v, walls, CAPSULE_ART, x, z, bob - 0.6, bob + 3.6, 4.2,
+                CONCRETE)
+    blit_sprite(ch, co, v, walls, CAPSULE_LIT, x, z, bob - 0.6, bob + 3.6, 4.2, BULB)
+    if int(now * 2.0) % 2:
+        put_point(ch, co, v, walls, x, bob + 4.0, z, "*", FLASH)    # the beacon
+    if t < 3.0:
+        # The splash: white water thrown up all round, falling back.
+        for n in range(60):
+            m = _mix(n, 7, 7105)
+            a = (m % 6283) / 1000.0
+            r = 1.0 + ((m >> 12) % 100) / 100.0 * (2.0 + t * 3.0)
+            up = max(0.0, (6.0 - r) * (1.0 - t / 3.0) * (((m >> 20) % 100) / 100.0))
+            put_point(ch, co, v, walls, x + math.cos(a) * r, up, z + math.sin(a) * r,
+                      "'" if up > 1.0 else ".", SNOW)
+
+
+def draw_herring_at(ch, co, v, walls, x, z, heading, now, wet, light_at=None):
+    """The Salty Herring out on the water, wherever she is: her hull, her
+    wheelhouse and its windows, the mast light, her red and green, and her
+    searchlight on the capsule."""
+    bob = 0.15 * math.sin(now * 1.2 + x)
+    for art, attr in ((HERRING_HULL, ROU_RED), (HERRING_CABIN, SNOW),
+                      (HERRING_WINDOWS, BULB)):
+        blit_sprite(ch, co, v, walls, art, x, z, bob - 0.6, 7.0 + bob, HERRING_L, attr)
+    put_lit(ch, co, v, walls, x, 7.4 + bob, z, "o", SNOW, max(wet, 0.4), now)
+    hx, hz = math.sin(heading), math.cos(heading)
+    put_lit(ch, co, v, walls, x - hz * 2.4, 1.8 + bob, z + hx * 2.4, "o", ROU_RED,
+            max(wet, 0.4), now)
+    put_lit(ch, co, v, walls, x + hz * 2.4, 1.8 + bob, z - hx * 2.4, "o", ROU_GREEN,
+            max(wet, 0.4), now)
+    if light_at is not None:
+        # Her light on you, swinging a little as she rides.
+        tx, tz = light_at
+        sway = 0.6 * math.sin(now * 0.9)
+        for n in range(3, 40):
+            f = n / 40.0
+            if _mix(n, int(now * 5.0), 7107) % 3:
+                continue
+            put_point(ch, co, v, walls, x + (tx - x) * f + sway * f,
+                      6.0 * (1.0 - f) + 0.6, z + (tz - z) * f, "." if n % 2 else ":",
+                      FOG_DIM)
+
+
+def render_recovery(rc, width, height, now):
+    """Out on the water after a splashdown: from outside, or out of the
+    capsule's porthole; then aboard, going in."""
+    if rc.phase in ("home", "ashore"):
+        ch, co, v = render_voyage(rc.home, width, height, min(
+            now, rc.home["t0"] + rc.home["dur"]))
+        return ch, co, v
+    bob, roll = capsule_bob(rc, now)
+    bx, bz, bh = rc.boat(now)
+    if rc.outside:
+        # Out to sea of it, looking back at it and the shore's lights beyond.
+        # As she comes in, it swings to take her in too.
+        near = max(0.0, 1.0 - math.hypot(bx - rc.x, bz - rc.z) / 90.0)
+        cx = rc.x + RECOVERY_CAM + 8.0 * near
+        cz = rc.z + 4.0 + (bz - rc.z) * 0.45 * near
+        v = View(cx, cz, math.atan2(rc.x - cx, rc.z - cz), width, height,
+                 eye=2.6 + 0.3 * math.sin(now * 0.8))
+    else:
+        # From inside, out of the porthole, at the boat if she is coming.
+        look = math.atan2(bx - rc.x, bz - rc.z) if now >= rc.boat_t0 else -math.pi / 2
+        v = View(rc.x + 0.6 * math.sin(look), rc.z + 0.6 * math.cos(look), look, width,
+                 height, eye=1.5 + bob)
+    ch, co, wet = render_street(v, now)
+    walls = v.walls
+    if rc.outside:
+        draw_capsule(ch, co, v, walls, rc, now, wet)
+    else:
+        draw_capsule_dye_only(ch, co, v, walls, rc, now)
+    draw_herring_at(ch, co, v, walls, bx, bz, bh, now, wet,
+                    light_at=(rc.x, rc.z) if now >= rc.boat_t0 else None)
+    if not rc.outside:
+        ch, co = roll_picture(ch, co, roll * 3.0, width, height, max(2, height // 6))
+        draw_porthole(ch, co, now)
+    # What the radio says, and the flight's own words at first.
+    who, line = rc.radio(now)
+    row = height - 2
+    s = ("%s: %s" % (who, line))[:width - 2]
+    for x in range(width):
+        ch[row][x], co[row][x] = " ", 0
+    _text(ch, co, row, max(1, width // 2 - len(s) // 2), s,
+          ROU_GREEN if who == "PARROT" else GOLD)
+    if now - rc.t0 < 6.0 and height > 12:
+        head, words = rc.result[0], rc.result[1]
+        k = big_scale(width, height)
+        y = 2
+        if k > 1:
+            hx = max(1, width // 2 - blocks_width(head, k - 1) // 2)
+            _blocks(ch, co, y, hx, head, SNOW, k - 1, k - 1)
+            y += 5 * (k - 1) + 1
+        else:
+            _text(ch, co, y, max(1, width // 2 - len(head) // 2), head, SNOW)
+            y += 1
+        _text(ch, co, y, max(1, width // 2 - len(words) // 2), words[:width - 2], HUD)
+    return ch, co, v
+
+
+def draw_capsule_dye_only(ch, co, v, walls, rc, now):
+    """From inside: only the water round you shows - the dye and the chutes."""
+    t = now - rc.t0
+    reach = min(22.0, 3.0 + t * 0.5)
+    for n in range(int(20 + reach * 6)):
+        m = _mix(n, rc.seed & 0xFFFF, 7103)
+        a = (m % 6283) / 1000.0
+        r = reach * math.sqrt(((m >> 12) % 1000) / 1000.0)
+        if r < 2.2:
+            continue
+        put_point(ch, co, v, walls, rc.x + math.cos(a) * r, 0.05,
+                  rc.z + math.sin(a) * r, "~", ROU_GREEN)
+
+
+def draw_porthole(ch, co, now):
+    """The capsule's window: a round porthole in the dark, its frame, and the
+    sea slapping up over the bottom of it now and then."""
+    h, w = len(ch), len(ch[0])
+    cy, cx = h * 0.46, w * 0.5
+    ry = h * 0.40
+    rx = min(w * 0.46, ry * 2.0)
+    slap = max(0.0, math.sin(now * 0.9)) ** 6
+    for y in range(h - 1):
+        for x in range(w):
+            d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+            if d > 1.12:
+                ch[y][x], co[y][x] = " ", 0
+            elif d > 1.0:
+                ch[y][x], co[y][x] = ("O" if (x + y) % 3 == 0 else "o"), CONCRETE
+            elif slap > 0.2 and y > cy + ry * (1.0 - slap * 0.6):
+                ch[y][x], co[y][x] = ("~" if (x + y + int(now * 8)) % 3 else "-"), RAIN
 
 
 # --- the wreck --------------------------------------------------------------------
@@ -45375,6 +45730,7 @@ RK_GRACE = 0.32        # a held key keeps turning this long: the keyboard's repe
 RK_WARPS = [1, 2, 4, 10, 50, 100, 1000, 10000]
 RK_LANDS = 6.0         # metres a second: the most a touch-down can be, on the Moon
 RK_SPLASH = 14.0       # and into the sea under the chutes
+RK_SPLASH_HOLD = 6.0   # seconds of the splashdown's own screen before the sea
 RK_CHUTE = 500.0       # the chutes' drag, square metres
 RK_CHUTE_OPEN = (3000.0, 320.0)   # they open under this height and this speed
 RK_STREET = 900.0      # up to here the window is the city itself
@@ -52860,6 +53216,7 @@ def main(stdscr):
     aquarium = None             # and round the aquarium: an Aquarium
     atc = None                  # up in the control tower, a shift: an Atc
     heli = None                 # flying a helicopter off the sky decks: a Heli
+    recovery = None             # down in the sea after a flight, the boat coming
 
     def elsewhere():
         """Somewhere of its own, off the street: down a manhole, in a cab,
@@ -52874,7 +53231,7 @@ def main(stdscr):
                 or boat is not None or fishing is not None or shop is not None
                 or trip is not None or sub is not None or rocket is not None
                 or train is not None or museum is not None or aquarium is not None
-                or atc is not None or heli is not None)
+                or atc is not None or heli is not None or recovery is not None)
     ledger = {"jumps": 0}       # what the city has seen you do, for the priest
     jackpot_pull = None         # the pull that last paid 777, so it is had once
     table = Blackjack(wallet)   # and the table on the other side
@@ -53134,6 +53491,8 @@ def main(stdscr):
                             wheel = None
                             on_roof = lift = None    # or you jump and stay up there
                             heli, _heli_out[0] = None, None
+                            if recovery is not None:
+                                recovery, _herring_out[0] = None, None
                             sewer = None
                             if kind == "lair":
                                 sewer = new_sewer(cam_x, cam_z, yaw, now)
@@ -53154,6 +53513,11 @@ def main(stdscr):
                                 if site_ is not None:
                                     rocket = Spacecraft(site_, now)
                                     _crewed[0] = site_
+                            if kind == "splashdown":
+                                h_ = recovery_harbour(cam_x, cam_z)
+                                recovery = Recovery(h_, ("SPLASHDOWN", "A test flight.",
+                                                         now, 0), now)
+                                _herring_out[0] = h_
                             if kind == "heli":
                                 base_ = heli_base_at(cam_x, cam_z)
                                 if base_ is not None:
@@ -53381,14 +53745,24 @@ def main(stdscr):
                     if rocket.result is None:
                         rocket.abort(now)           # twice to mean it
                     else:
-                        # Out, and back to the foot of the causeway: the boats
-                        # bring everyone back here in the end. Paid at once.
-                        pay_ = rocket.result[3]
-                        if pay_:
-                            wallet.give(pay_)
-                        cam_x, cam_z, yaw = _launch_spot(cam_x, cam_z) or (cam_x, cam_z, yaw)
-                        note, note_at = (rocket.result[0].lower()
-                                         + (" - $%d" % pay_ if pay_ else "")), now
+                        h_ = (recovery_harbour(cam_x, cam_z)
+                              if COAST and rocket.result[0] == "SPLASHDOWN" else None)
+                        if h_ is not None:
+                            # Down in the sea: the Herring comes out for you,
+                            # and you are paid on the quay.
+                            recovery = Recovery(h_, rocket.result, now)
+                            _herring_out[0] = h_
+                        else:
+                            # Out, and back to the foot of the causeway: the
+                            # boats bring everyone back here in the end. Paid
+                            # at once.
+                            pay_ = rocket.result[3]
+                            if pay_:
+                                wallet.give(pay_)
+                            cam_x, cam_z, yaw = (_launch_spot(cam_x, cam_z)
+                                                 or (cam_x, cam_z, yaw))
+                            note, note_at = (rocket.result[0].lower()
+                                             + (" - $%d" % pay_ if pay_ else "")), now
                         rocket = None
                         _crewed[0] = None
                 elif key in (ord("z"), ord("Z")):
@@ -53476,6 +53850,11 @@ def main(stdscr):
                     cam_x, cam_z, yaw = aqua_exit(aquarium.venue)
                     aquarium = None
                     note, note_at = "out of the doors and back in the street", now
+            elif recovery is not None and key not in (ord("q"), CHEAT_KEY):
+                if key in (ord("z"), ord("Z")):
+                    _big_screens[0] = not _big_screens[0]     # big screens, off and on
+                else:
+                    recovery.key(key, now)
             elif heli is not None and key not in (ord("q"), CHEAT_KEY):
                 if key in (ord("z"), ord("Z")):
                     _big_screens[0] = not _big_screens[0]     # big screens, off and on
@@ -54351,6 +54730,26 @@ def main(stdscr):
             sub.step(now - sub.clock, now)
         if rocket is not None:
             rocket.step(now - rocket.clock, now)
+            if (rocket.result is not None and rocket.result[0] == "SPLASHDOWN" and COAST
+                    and now - rocket.result[2] > RK_SPLASH_HOLD):
+                # A few seconds of the flight's last screen, then the sea.
+                h_ = recovery_harbour(cam_x, cam_z)
+                if h_ is not None:
+                    recovery = Recovery(h_, rocket.result, now)
+                    _herring_out[0] = h_
+                    rocket = None
+                    _crewed[0] = None
+        if recovery is not None:
+            recovery.step(now)
+            if recovery.phase == "ashore":
+                cam_x, cam_z, yaw = recovery.ashore_at()
+                if recovery.pay:
+                    wallet.give(recovery.pay)
+                note = ("onto the quay - %s%s" % (
+                    recovery.result[0].lower() or "home",
+                    " - $%d" % recovery.pay if recovery.pay else ""))
+                note_at, recovery, _herring_out[0] = now, None, None
+                street = True
         if fishing is not None:
             fishing.step(now)
         if (trip is not None and trip["phase"] in ("out", "home")
@@ -55033,6 +55432,13 @@ def main(stdscr):
         elif street and aquarium is not None:
             ch, co = render_aquarium(aquarium, width, height, now)
             hud = AQUA_HUD % aquarium.hint()
+        elif street and recovery is not None:
+            ch, co, v = render_recovery(recovery, width, height, now)
+            hud = RECOVERY_HUD % (
+                {"wait": "the Herring is coming", "alongside": "alongside",
+                 "home": "aboard the Herring", "ashore": "in"}[recovery.phase],
+                "climbs across" if recovery.phase == "alongside" else
+                "goes in" if recovery.phase == "home" else "twice: towed in")
         elif street and heli is not None:
             ch, co, v = render_heli(heli, width, height, now)
             hud = HELI_HUD % ("out" if heli.state in ("landed", "spool", "crashed")

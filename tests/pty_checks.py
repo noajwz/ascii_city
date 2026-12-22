@@ -645,6 +645,19 @@ def cases(run, report):
         print("    not at the pier, or nothing came up")
         do_ok = False
     ok &= do_ok
+    # Splashdown: ctrl-a R puts you in the sea off a harbour, as a flight home
+    # does; the Cap'n on the radio, the porthole and back, and x twice to be
+    # towed straight in, onto the quay.
+    sd_st, sd_out = run([(F1, .5), (b"\x01R", 2.0), (b"", 3.0), (b"v", 1.0),
+                         (b"v", 1.0), (b"x", .5), (b"x", 2.0)], cols=300, rows=60)
+    sd_plain = ANSI.sub(b"", sd_out).decode("utf-8", "replace")
+    sd_ok = report("splashdown: in the sea, the Cap'n coming, towed in", sd_st, sd_out)
+    if sd_ok and sd_out and not ("the Herring is coming" in sd_plain
+                                 and "CAP'N REDGILL" in sd_plain
+                                 and "onto the quay" in sd_plain):
+        print("    not in the sea, no Cap'n, or not ashore")
+        sd_ok = False
+    ok &= sd_ok
     # The helicopter: F on the panel straps you in on a sky deck's pad; the
     # rotor spins up, up lifts her, the light and the view from outside, x
     # sets her back down on the pad and x again is out on the roof - where p

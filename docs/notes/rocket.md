@@ -227,3 +227,39 @@ night it is not there. It has no key: a pass is up about a third of the time. Th
 man's telescope, while one is over, it crosses the field before the lander comes down, and he
 says so. Nothing ties it to the station you fly to: from the city a pass in the one plane
 everything flies in would go straight overhead, and the street sees 25 degrees of sky.
+
+## Splashdown, and the boat out to you
+
+Asked for on 2026-12-22 ("I like the splashdown idea for sure"). Home under the chutes used to
+end on the flight's last screen and `x` put you at the foot of the causeway. Now, with the sea
+on, a SPLASHDOWN hands over to `Recovery` - after `RK_SPLASH_HOLD` (6 s) of that screen, or
+at once on `x` - and you are down in the city's own sea:
+
+- **Where** (`recovery_harbour()`, `recovery_site()`): off the nearest harbour, the splashdown
+  zone `RECOVERY_OUT` (520) out past the end of its quay and up to `RECOVERY_SIDE` up or down the
+  coast, stepped further out till it is "sea". The orbit's own geometry is not mapped onto the
+  city: a small world 600 km round would put you anywhere, and anywhere is rarely near a boat.
+- **What you see** (`render_recovery()`): from out at sea looking back at it (`RECOVERY_CAM`)
+  with the shore's lights behind - the capsule (`CAPSULE_ART`, scorched, its window lit) riding
+  the swell (`capsule_bob()`: in deep at first, then up), its beacon going, the three chutes flat
+  on the water off to the side (off to the side: between it and the camera they were a mess of
+  dots in your face), lines back to it, the green dye going out round it, and at first the
+  splash. `v` is the porthole (`draw_porthole()`): round, its frame, the picture rolling, and
+  the sea slapping up over the bottom of it now and then. SPLASHDOWN and the flight's words over
+  it for the first seconds, in block letters on a big window.
+- **The boat** (`draw_herring_at()`, `recovery_route()`): Cap'n Redgill's Salty Herring (see
+  Fishing), her berth empty while she is out (`_herring_out`), casts off after `RECOVERY_WAIT`
+  and comes out at `RECOVERY_SPEED` with her light on you, to lie `RECOVERY_BY` off the capsule
+  up or down the coast - beside it from the camera; lying between it and the shore she was
+  drawn over it. The camera swings to take her in as she comes. On the radio meanwhile
+  (`CAP_SPLASH`, and the parrot's `CAP_SPLASH_PARROT`).
+- **Alongside**, `x` climbs across, and the ride in is `render_voyage()` back along her way out
+  with lines of its own (`CAP_RIDE`; `render_voyage()` takes a trip's `lines` now), `a`/`d`
+  looking round. On the quay (`ashore_at()`, the end of it facing the town) you are paid the
+  flight's money (`RK_PAY`) and the top bar says so.
+- **`x` twice while you wait** has him tow you straight in, as before but on the quay.
+
+Without the sea, or with no harbour near, it is the old way: paid, and the foot of the
+causeway. ctrl-a `R` (checks only) puts you straight in the sea, as a flight would. About
+28 ms a frame at 300x90 from outside, 31 through the porthole, on the machine that measured the
+roof at 44.

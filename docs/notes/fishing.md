@@ -410,3 +410,5 @@ skeleton's boot.
 comes up off the end of the pier). That night the Old One bites three times as often, and the
 captain says so rowing you in (`CAP_CAVE_DEEPONE`).
 
+Cap'n Redgill also goes out for astronauts: after a splashdown the Salty Herring comes out to
+the capsule and brings you in - see Flying the rocket, "Splashdown, and the boat out to you".
