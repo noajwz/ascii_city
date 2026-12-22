@@ -13676,6 +13676,117 @@ check("the flight's word over it at first - in block letters on a big window",
       "SPLASHDOWN" in sm_ and "SPLASHDOWN" not in bg_ and "###" in bg_[:300 * 12]
       and "CAP'N REDGILL" in sm_ and "_____" in sm_)
 
+# --- the pale blue dot ----------------------------------------------------------------
+# The furthest you can go: burn past escape and keep going, and past RK_DOT_D
+# there is no way back. The window turns round to the dot, the city's own
+# speech types itself out, and she drifts for ever.
+ls_ = next(ac._launch_at(k_ * ac.LAUNCH_GAP + ac.LAUNCH_ROW0) for k_ in range(-3, 4)
+           if ac._launch_at(k_ * ac.LAUNCH_GAP + ac.LAUNCH_ROW0))
+
+
+def out_(extra_, r_=None):
+    sc_ = ac.Spacecraft(ls_, 100.0)
+    r0_ = r_ or ac.RK_DOT_D * 0.5
+    sc_.state, sc_.t = "flight", 0.0
+    sc_.x, sc_.y = 0.0, r0_
+    sc_.vx, sc_.vy = 0.0, math.sqrt(2 * ac.RK_MU / r0_) + extra_
+    return sc_
+
+
+def fly_(sc_, secs_, warp_=True):
+    t_ = 100.0
+    said_ = []
+    for n_ in range(int(secs_ * 20)):
+        t_ += 0.05
+        if warp_ and n_ % 20 == 0:
+            sc_.key("warp+", t_)
+        sc_.step(0.05, t_)
+        if sc_.said and (not said_ or said_[-1] != sc_.said):
+            said_.append(sc_.said)
+        if sc_.state == "gone":
+            break
+    return t_, said_
+
+
+sc_ = out_(900.0)
+t_, said_ = fly_(sc_, 150.0)
+check("on a way out for good: a warning, a last chance, then no way back",
+      sc_.state == "gone" and any("for good" in s_ for s_ in said_)
+      and any("last chance" in s_ for s_ in said_)
+      and sc_.thrust() == 0.0 and not sc_.lit and sc_.gone_r() >= ac.RK_DOT_D)
+sc_.key("more", t_)
+sc_.key("stage", t_ + 0.1)
+check("and out there nothing you press turns her round",
+      sc_.state == "gone" and sc_.throttle == 0.0 and "Nothing aboard" in sc_.said)
+bound_ = out_(-30.0)
+fly_(bound_, 150.0)
+check("short of escape she never goes - she comes back round",
+      bound_.state != "gone" and bound_.gone is None)
+d0_ = sc_.gone_r()
+for _ in range(10):
+    sc_.key("warp+", t_)
+for n_ in range(2000):
+    t_ += 0.1
+    sc_.step(0.1, t_)
+check("out there the years can go by at a hundred million times, straight on",
+      ac.RK_DEEP_WARPS[sc_.deep_warp] == 10 ** 8 and sc_.gone_r() > d0_ * 1000
+      and abs((sc_.gone_r() - sc_.gone["r0"]) / max(1.0, sc_.t - sc_.gone["t0"])
+              - sc_.gone["vinf"]) < 1e-6
+      and sorted(sc_.gone["said"]) == [w_ for w_, _ in ac.RK_DOT_MILES][
+          :len(sc_.gone["said"])] and len(sc_.gone["said"]) >= 3,
+      "%s, %s" % (ac.rk_far(sc_.gone_r()), sorted(sc_.gone["said"])))
+g_ = out_(900.0)
+fly_(g_, 150.0)
+g0_ = g_.gone["at"] + ac.RK_TYPE_START
+first_ = ac.RK_DOT_SPEECH[0]
+mid_ = ac.rk_typed(g_, g0_ + 2.0)
+whole_ = ac.rk_typed(g_, g0_ + len(first_) / ac.RK_TYPE + 1.0)
+words_ = sum(len(p_.split()) for p_ in ac.RK_DOT_SPEECH)
+check("the speech types itself out, a paragraph at a time, the city's own words",
+      mid_[0] == first_ and mid_[1] == int(2.0 * ac.RK_TYPE) and mid_[2]
+      and whole_ == (first_, len(first_), False)
+      and ac.rk_typed(g_, g0_ - 1.0) is None and 220 <= words_ <= 340
+      and "illegal raver" in " ".join(ac.RK_DOT_SPEECH)
+      and not any(p_ in " ".join(ac.RK_DOT_SPEECH).lower() for p_ in (
+          "mote of dust", "that's here. that's home", "suspended in a sunbeam")),
+      "%d words" % words_)
+end_ = g0_ + sum(len(p_) / ac.RK_TYPE + ac.RK_TYPE_HOLD + 1.0
+                for p_ in ac.RK_DOT_SPEECH)
+check("and after the last of it, quiet", ac.rk_typed(g_, end_ + 2.0) is None)
+gr_ = ac.render_pale_dot(g_, 160, 45, g_.gone["at"] + 1.0)[0]
+rows_ = 45 - 4
+dy_, dx_ = int(rows_ * 0.47), int(160 * 0.62)
+seen_ = 0
+for n_ in range(30):
+    seen_ += ac.render_pale_dot(sc_, 160, 45, t_ + n_ * 0.4)[0][dy_][dx_] in "o."
+check("the dot where it should be, and still there - faint - years out",
+      gr_[dy_][dx_] in "o." and seen_ >= 12, str(seen_))
+ok_ = True
+for w_, h_ in ((40, 14), (60, 20), (80, 24), (97, 31), (160, 45), (300, 90),
+               (451, 133)):
+    for when_ in (0.0, 8.0, 30.0, 400.0):
+        try:
+            gg_ = ac.render_spaceflight(g_, w_, h_, g_.gone["at"] + when_)[0]
+            ok_ &= len(gg_) == h_ and all(len(r_) == w_ for r_ in gg_)
+        except Exception as e_:                         # noqa: BLE001
+            ok_ = False
+            print("   ", w_, h_, when_, repr(e_))
+check("it draws at every size, from the turn round to years out", ok_)
+first_x_ = g_.abort(t_ + 500.0)
+second_x_ = g_.abort(t_ + 501.0)
+ac._adrift[0] = None
+g2_ = out_(900.0)
+tg_, _ = fly_(g2_, 150.0)
+g2_.abort(tg_)
+g2_.abort(tg_ + 1.0)
+mc_ = "\n".join("".join(r_) for r_ in ac.render_mission(ls_, 0, 160, 45, tg_ + 60.0)[0])
+check("x once warns; x twice lets her go - ADRIFT - and mission control still "
+      "has her on the board",
+      not first_x_ and second_x_ and g_.result[0] == "ADRIFT"
+      and ac._adrift[0] is not None and "LOST" in mc_ and ac.RK_NAME in mc_
+      and ac.adrift_now(tg_ + 60.0) > ac.adrift_now(tg_ + 1.0))
+ac._adrift[0] = None
+
 # --- the long walk ----------------------------------------------------------------
 # J: past everything there is to walk past - the coast, the woods, the strip,
 # the lighthouse - in one ring. A lap at the fastest pace, with the sea on.

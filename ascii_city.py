@@ -18403,6 +18403,13 @@ def render_mission(site, cam, width, height, now):
         _text(ch, co, ry + len(CONSOLE) * k, x0 + 1, desk, HUD)
         _text(ch, co, ry + len(CONSOLE) * k, x0 + 2 + len(desk),
               "GO" if go else "STBY", ROU_GREEN if go else STREET)
+    far = adrift_now(now)
+    if far is not None:
+        # One you let go, still on the board, still going.
+        line = "%s  -  LOST  -  %s from home, signal %s  -  the line is open" % (
+            RK_NAME, rk_far(far), rk_span(far / RK_C))
+        _text(ch, co, height - 2, max(1, width // 2 - len(line) // 2),
+              line[:width - 2], ROU_RED)
     return ch, co
 
 
@@ -45947,6 +45954,8 @@ class Spacecraft:
         self.pred, self.pred_at = None, -1e9
         self.sep = []                           # stages let go: (stage, t, x, y, vx, vy)
         self.abort_at = -1e9
+        self.gone = None                        # out past the pale blue dot: see _go()
+        self.deep_warp = 0                      # and how fast the years go out there
         self.auto = False
         self.ap = {}                            # the guidance computer's own notes
         self.burned = 0.0                       # metres a second the engines have given
@@ -46053,6 +46062,14 @@ class Spacecraft:
             self.auto = False                   # any hand on it takes it back
         if self.state == "over":
             return
+        if self.state == "gone":
+            if what == "warp+":
+                self.deep_warp = min(len(RK_DEEP_WARPS) - 1, self.deep_warp + 1)
+            elif what == "warp-":
+                self.deep_warp = max(0, self.deep_warp - 1)
+            elif hand and what not in ("view", "map", "zoom+", "zoom-"):
+                self.say("Nothing aboard could turn her round now.", now)
+            return
         if self.state == "docked" and what in ("over", "back", "more", "less", "full",
                                                "cut", "hold"):
             if hand:
@@ -46151,6 +46168,14 @@ class Spacecraft:
     def step(self, dt, now):
         dt = max(0.0, min(0.1, dt))
         self.clock = now
+        if self.state == "gone":
+            # Nothing to work out any more: straight on, for ever.
+            self.t += dt * RK_DEEP_WARPS[self.deep_warp]
+            sig = self.gone_r() / RK_C
+            for when, _ in RK_DOT_MILES:
+                if sig >= when and when not in self.gone["said"]:
+                    self.gone["said"][when] = now
+            return
         if self.state == "over":
             return
         if self.auto:
@@ -46190,6 +46215,17 @@ class Spacecraft:
                 _, apo, peri, _, _, _ = self.orbit()
                 if peri is not None and peri > RK_ATM:
                     self.reached_orbit = True
+        if self.state == "flight":
+            away, r_ = rk_escaping(self)
+            if away:
+                self.call("escape", "ASCII-1, you're on a way out of the Earth's "
+                          "pull for good. Burn retrograde now if you want to come "
+                          "home.", now)
+            if away and r_ > RK_DOT_D * 0.6:
+                self.call("lastchance", "ASCII-1, last chance to turn back. After "
+                          "this, nothing aboard will.", now)
+            if away and r_ > RK_DOT_D:
+                self._go(now)
         if not self.trail or abs(self.t - self.trail[-1][0]) > 20.0:
             self.trail.append((self.t, self.x, self.y))
             del self.trail[:-400]
@@ -46414,6 +46450,23 @@ class Spacecraft:
         if self.hold is None and not self.lit:
             self.ang = a
 
+    def _go(self, now):
+        """Past the point of no return: the engine has nothing left that would
+        matter, the window turns round, and from here she only goes on."""
+        r = math.hypot(self.x, self.y)
+        energy = 0.5 * (self.vx ** 2 + self.vy ** 2) - RK_MU / r
+        self.gone = {"t0": self.t, "r0": r, "vinf": math.sqrt(max(0.0, 2.0 * energy)),
+                     "at": now, "said": {}}
+        self.state = "gone"
+        self.lit, self.throttle, self.auto, self.hold = False, 0.0, False, None
+        self.warp = self.deep_warp = 0
+        self.view = "window"
+
+    def gone_r(self):
+        """How far from the Earth she is, once gone."""
+        g = self.gone
+        return g["r0"] + g["vinf"] * max(0.0, self.t - g["t0"])
+
     def end(self, headline, words, now, pay):
         self.state = "over"
         self.lit, self.throttle, self.warp = False, 0.0, 0
@@ -46424,8 +46477,15 @@ class Spacecraft:
         the Moon, mission control brings you home some other way."""
         if now - self.abort_at > 3.0:
             self.abort_at = now
-            self.say("x again to abort the flight", now)
+            self.say("x again to let her go" if self.state == "gone"
+                     else "x again to abort the flight", now)
             return False
+        if self.state == "gone":
+            d = self.gone_r()
+            self.end("ADRIFT", "%s drifts on, %s from home. Mission control keeps the "
+                     "line open." % (RK_NAME, rk_far(d)), now, 0)
+            _adrift[0] = {"at": now, "r": d, "vinf": self.gone["vinf"]}
+            return True
         name, _, _, _, _, alt = self.rel()
         if self.state == "pad":
             self.end("SCRUBBED", "You climb back out. Another night.", now, 0)
@@ -46439,6 +46499,250 @@ class Spacecraft:
             self.end("BROUGHT HOME", "Mission control sends for you. It takes a while. "
                      "Nobody mentions the cost.", now, 0)
         return True
+
+
+# --- the pale blue dot -----------------------------------------------------------
+# Asked for on 2026-12-22: "I want the pale blue dot to be the furthest
+# destination you can travel with the rocket. However you can never return,
+# just like voyager one. It'll kinda be like a game over endlessly drifting in
+# space." Burn past escape and keep going: mission control warns you, once,
+# and then once more; past RK_DOT_D on a way out there is nothing aboard that
+# could bring her back, and the window turns round to look at what you left -
+# the Earth, a single pale point in a band of scattered sunlight, the Moon a
+# fainter one beside it while it still can be. Then you drift, for ever, and
+# the numbers along the bottom keep going. Carl Sagan's words about the photo
+# are his estate's, so the words here are the city's own.
+RK_DOT_D = 40.0e6       # metres from the Earth, on a way out: past here, no way back
+RK_DEEP_WARPS = [1, 10, 100, 1000, 10 ** 4, 10 ** 5, 10 ** 6, 10 ** 7, 10 ** 8]
+RK_C = 299792458.0      # light, metres a second: how long the signal takes
+RK_AU = 1.496e11
+RK_LY = 9.4607e15
+RK_TYPE = 20.0          # letters a second, the typewriter's
+RK_TYPE_HOLD = 5.0      # seconds a paragraph stays once it is all there
+RK_TYPE_START = 6.0     # seconds after the turn round before it starts
+# The city's own, asked for on 2026-12-22 as "an ascii city related parody of
+# the speech, with the same kind of tone and length" - written new, not his.
+RK_DOT_SPEECH = [
+    "Look back. There, caught in that band of light: the small pale point. You have "
+    "walked every street of it.",
+    "On it, every illegal raver you've ever known danced in the hollow until the "
+    "sirens came. Every cab driver who swore the Strip was a shortcut. Every "
+    "fisherman who said the big one got away, and every one of them who was telling "
+    "the truth. Every gambler who was due a seven. Every kid who fed the claw "
+    "machine one last dollar for a bear that never came.",
+    "On it, the stadium's roar and the karaoke bar's worst song. The noodle counter "
+    "at three in the morning. The fortune teller who saw this coming and kept it to "
+    "herself. The Old One in his cave, and his mother off the end of the pier.",
+    "Every argument about the best ramen in Chinatown happened there. Every kiss on a "
+    "fire escape, in the rain, under the neon. Every bitter rivalry of the league, "
+    "every goal disallowed - all of it, on one grain of light you could cover with a "
+    "fingertip.",
+    "From out here it is hard to believe any of it was ever loud. The traffic, the "
+    "trains, the bass through the warehouse floor: none of it carries this far. The "
+    "city is perfectly quiet now, and it still isn't finished.",
+    "There is no other city out here. You have looked. Everything you know is in that "
+    "point, and it is getting smaller.",
+    "So look a while longer. Somewhere down there it is raining, and the streets are "
+    "lit, and someone is getting lost on purpose.",
+    "That was you.",
+]
+RK_DOT_MILES = [                # (signal time in seconds, what is said then)
+    (60.0, "A light-minute from home. Anything you say now, they hear a minute late."),
+    (3600.0, "A light-hour out. The city is an hour behind you, in everything."),
+    (86400.0, "A light-day from home. Voyager 1 got this far in the autumn of 2026, "
+              "forty-nine years after it left."),
+    (365.25 * 86400.0,
+     "A light-year. The dot is still there, if you know where to look."),
+    (4.24 * 365.25 * 86400.0,
+     "As far as the nearest star. It is no nearer to anything."),
+]
+RK_GONE_HUD = " %s, adrift  -  > < let the years go by  -  x twice: let her go "
+_adrift = [None]        # once you have let her go: {"at", "r", "vinf"}, for the session
+
+
+def rk_far(d):
+    """A distance out there, the way you would say it."""
+    km = d / 1000.0
+    if d < 1.0e9:
+        return "{:,} km".format(int(km))
+    if d < 0.1 * RK_AU:
+        return "%.1f million km" % (km / 1.0e6)
+    if d < 0.2 * RK_LY:
+        return "%.2f AU" % (d / RK_AU) if d < 100 * RK_AU else "%d AU" % (d / RK_AU)
+    return "%.3f light-years" % (d / RK_LY)
+
+
+def rk_span(s):
+    """A length of time, the way you would say it."""
+    if s < 90.0:
+        return "%.1f seconds" % s
+    if s < 5400.0:
+        return "%d minutes" % (s / 60.0)
+    if s < 2 * 86400.0:
+        return "%.1f hours" % (s / 3600.0)
+    if s < 2 * 365.25 * 86400.0:
+        return "%d days" % (s / 86400.0)
+    return "{:,} years".format(int(s / (365.25 * 86400.0)))
+
+
+def adrift_now(now):
+    """How far out she is now, once let go: or None."""
+    a = _adrift[0]
+    if a is None:
+        return None
+    return a["r"] + a["vinf"] * max(0.0, now - a["at"])
+
+
+def render_pale_dot(sc, width, height, now):
+    """Looking back: black, the stars holding still, bands of sunlight
+    scattered across the picture the way they were in the photograph, and in
+    one of them the Earth - a pale blue point, smaller and fainter the further
+    you go, and never gone - and the Moon beside it while there is room."""
+    ch = [[" "] * width for _ in range(height)]
+    co = [[0] * width for _ in range(height)]
+    k = big_scale(width, height)
+    rows = height - (3 if height < 30 else 4)
+    d = sc.gone_r()
+    # The stars, by place on the screen: nothing out here moves. Few, and
+    # faint: the photograph had almost none.
+    for n in range(width * rows // 70):
+        m = _mix(n, 17, 8101)
+        x, y = m % width, (m >> 12) % rows
+        bright = (m >> 22) % 9
+        ch[y][x] = "+" if bright == 0 else "."
+        co[y][x] = STAR if bright < 2 else STAR_DIM if bright < 6 else CONCRETE
+    # The bands: sunlight scattered in the camera, the way it lay across the
+    # photograph - soft rays down the picture, leaning a little, the Earth in
+    # one of them. As rays, dotted, not as a scatter: a scatter read as noise.
+    cx_dot, cy_dot = int(width * 0.62), int(rows * 0.47)
+    warm = (mus("tan"), mus("peach"), mus("ochre"), mus("amber"))
+    for b, (off, wide, col) in enumerate(((-0.30, 0.05, 0), (-0.12, 0.035, 1),
+                                          (0.0, 0.06, 2), (0.17, 0.04, 3),
+                                          (0.31, 0.03, 1))):
+        mid = cx_dot + off * width
+        hw = max(1.0, wide * width)
+        for ray in range(-int(hw), int(hw) + 1, 2):
+            f = 1.0 - abs(ray) / (hw + 1.0)
+            for y in range(rows):
+                x = int(round(mid + ray + (y - cy_dot) * 0.18))
+                if not 0 <= x < width or ch[y][x] != " ":
+                    continue
+                m = _mix(x, y * 7 + b, 8103)
+                if (y + ray * 3 + b) % 3 and m % 1000 < 700 * f * f:
+                    ch[y][x], co[y][x] = ("." if f < 0.6 else ":"), warm[col]
+    # The Earth, and the Moon by it while they are apart by more than a cell.
+    fx = width * 0.5 / 0.9
+    rad = RK_R / max(d, 1.0) * fx
+    fade = max(0.0, min(1.0, (math.log10(max(d, 1.0)) - 7.6) / 7.0))
+    pale = mus("sky") if fade < 0.6 else mus("ice")
+    if rad > 1.2:
+        for y in range(cy_dot - int(rad / 2) - 1, cy_dot + int(rad / 2) + 2):
+            for x in range(cx_dot - int(rad) - 1, cx_dot + int(rad) + 2):
+                if (((x - cx_dot) / rad) ** 2 + ((y - cy_dot) * 2.0 / rad) ** 2 <= 1.0
+                        and 0 <= x < width and 0 <= y < rows):
+                    ch[y][x], co[y][x] = ":", pale
+    flick = _mix(int(now * 3.0), 5, 8105) % 1000 / 1000.0
+    if flick > fade * 0.35:                 # faint far out, but always back
+        ch[cy_dot][cx_dot], co[cy_dot][cx_dot] = ("o" if rad > 0.6 else "."), pale
+    sep = RK_MOON_D / max(d, 1.0) * fx
+    if sep >= 2.0:
+        mx, my, _, _ = rk_moon(sc.t)
+        a = math.atan2(my, mx)
+        px = int(round(cx_dot + math.cos(a) * sep))
+        py = int(round(cy_dot - math.sin(a) * sep * 0.5))
+        if 0 <= px < width and 0 <= py < rows:
+            ch[py][px], co[py][px] = ".", CONCRETE
+    # The speech, typing itself out a paragraph at a time; then, when the
+    # signal home passes a mark, a line for it; and the flight's end, if it is.
+    if sc.result is not None:
+        draw_typed(ch, co, sc.result[1] + "  -  x", len(sc.result[1]) + 5, rows, width,
+                   now, False)
+    else:
+        typed = rk_typed(sc, now)
+        if typed is not None:
+            draw_typed(ch, co, typed[0], typed[1], rows, width, now, typed[2])
+    # Along the bottom: how far, how long the signal takes, how fast, how long.
+    if k > 1 and height > 40:
+        big = rk_far(d).split()[0]
+        _blocks(ch, co, rows - 6 * (k - 1) - 1, 2, big, pale, k - 1, k - 1)
+    vinf = sc.gone["vinf"]
+    line = "  %s   %s from home   signal %s   %.2f km/s   %s out   time x%s" % (
+        RK_NAME, rk_far(d), rk_span(d / RK_C), vinf / 1000.0, rk_span(sc.t),
+        "{:,}".format(RK_DEEP_WARPS[sc.deep_warp]))
+    _text(ch, co, height - 2, 0, line[:width], GOLD)
+    return ch, co
+
+
+def rk_typed(sc, now):
+    """What the typewriter is showing now: (the paragraph, how many letters of
+    it, still typing), or None between them and after."""
+    g = sc.gone
+    t = now - g["at"] - RK_TYPE_START
+    if t < 0.0:
+        return None
+    for text in RK_DOT_SPEECH:
+        need = len(text) / RK_TYPE
+        if t < need:
+            return text, int(t * RK_TYPE), True
+        if t < need + RK_TYPE_HOLD:
+            return text, len(text), False
+        t -= need + RK_TYPE_HOLD + 1.0
+        if t < 0.0:
+            return None
+    # After it: only the marks, as the signal home passes each.
+    for when, line in reversed(RK_DOT_MILES):
+        said = g["said"].get(when)
+        if said is not None and now - said < 14.0:
+            n = int((now - said) * RK_TYPE)
+            return line, min(len(line), n), n < len(line)
+    return None
+
+
+def draw_typed(ch, co, text, n, rows, width, now, typing):
+    """A paragraph as a typewriter writes it: wrapped in a column under the
+    picture, the letter just struck white, a cursor blinking after the last."""
+    wide = max(20, min(width - 6, 66))
+    words, lines, cur = text.split(), [], ""
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > wide:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = (cur + " " + w) if cur else w
+    lines.append(cur)
+    y0 = max(1, min(rows - len(lines) - 1, int(rows * 0.70)))
+    x0 = max(1, (width - wide) // 2)
+    # A dark box behind it, the way an old game's text sits in its box: the
+    # sunlight's rays ran through the words.
+    for y in range(max(0, y0 - 1), min(len(ch), y0 + len(lines) + 1)):
+        for x in range(max(0, x0 - 2), min(width, x0 + wide + 2)):
+            ch[y][x], co[y][x] = " ", 0
+    left = n
+    last = None
+    for i, line in enumerate(lines):
+        shown = line[:max(0, left)]
+        if shown:
+            _text(ch, co, y0 + i, x0, shown, HUD)
+            last = (y0 + i, x0 + len(shown) - 1)
+        left -= len(line) + 1
+        if left < 0:
+            break
+    if last is None:
+        last = (y0, x0 - 1)
+    if typing and last[1] >= x0:
+        co[last[0]][last[1]] = FLASH        # the letter just struck
+    if (typing or int(now * 2.0) % 2) and 0 <= last[1] + 1 < width:
+        ch[last[0]][last[1] + 1], co[last[0]][last[1] + 1] = "_", FLASH
+
+
+def rk_escaping(sc):
+    """(away, how far from the Earth): is she on a way out of the Earth's pull
+    for good - over the speed it would take, clear of the Moon's?"""
+    r = math.hypot(sc.x, sc.y)
+    energy = 0.5 * (sc.vx ** 2 + sc.vy ** 2) - RK_MU / r
+    mx, my, _, _ = rk_moon(sc.t)
+    clear = math.hypot(sc.x - mx, sc.y - my) > RK_SOI
+    return energy > 0.0 and clear and sc.x * sc.vx + sc.y * sc.vy > 0.0, r
 
 
 RK_TURN_ALT = 45000.0  # where the gravity turn is all the way over, level
@@ -47821,6 +48125,8 @@ def rk_advice(sc, now):
     are doing - and the things it says once, as they happen."""
     if sc.result is not None:
         return sc.result[1] + "  -  x"
+    if sc.state == "gone":
+        return ""
     if sc.auto:
         return "The guidance computer is flying her. Any key of yours takes her back."
     if sc.state == "pad":
@@ -48155,6 +48461,9 @@ def render_spaceflight(sc, width, height, now):
     camera); over RK_STREET, the world from up there (rk_scene). v: from
     outside, beside her at her height. m: the map. Under it all the dash, and
     what mission control just said across the top."""
+    if sc.gone is not None:
+        ch, co = render_pale_dot(sc, width, height, now)   # looking back, for ever
+        return ch, co, None
     k = big_scale(width, height)
     ch = [[" "] * width for _ in range(height)]
     co = [[0] * width for _ in range(height)]
@@ -53763,6 +54072,9 @@ def main(stdscr):
                                                  or (cam_x, cam_z, yaw))
                             note, note_at = (rocket.result[0].lower()
                                              + (" - $%d" % pay_ if pay_ else "")), now
+                            if rocket.result[0] == "ADRIFT":
+                                note = ("game over - %s drifts on, and another stands "
+                                        "on the pad" % RK_NAME)
                         rocket = None
                         _crewed[0] = None
                 elif key in (ord("z"), ord("Z")):
@@ -55404,7 +55716,8 @@ def main(stdscr):
             hud = TACKLE_HUD % shop["at"]["name"].lower()
         elif street and rocket is not None:
             ch, co, v = render_spaceflight(rocket, width, height, now)
-            hud = RK_DOCK_HUD if rocket.state == "docked" else RK_HUD % RK_NAME
+            hud = (RK_DOCK_HUD if rocket.state == "docked" else RK_GONE_HUD % RK_NAME
+                   if rocket.gone is not None else RK_HUD % RK_NAME)
         elif street and sub is not None:
             ch, co, v = render_sub(sub, width, height, now)
             hud = SUB_HUD % (SUB_NAME.lower(), deep_zone(sub.y))

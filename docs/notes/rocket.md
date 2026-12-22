@@ -263,3 +263,44 @@ Without the sea, or with no harbour near, it is the old way: paid, and the foot 
 causeway. ctrl-a `R` (checks only) puts you straight in the sea, as a flight would. About
 28 ms a frame at 300x90 from outside, 31 through the porthole, on the machine that measured the
 roof at 44.
+
+## The pale blue dot, and no way back
+
+Asked for on 2026-12-22: "I want the pale blue dot to be the furthest destination you can
+travel with the rocket. However you can never return, just like voyager one. It'll kinda be like
+a game over endlessly drifting in space." Escape is in reach: from orbit it is only about 90 m/s
+more than the burn to the Moon, and the upper stage has plenty. Before this, nothing happened if
+you escaped; the flight just went on into nothing.
+
+- **The way out** (`rk_escaping()`): over the speed to leave the Earth's pull, clear of the
+  Moon's, going away. Mission control says so once ("for good... burn retrograde now"), and
+  once more at 60% of `RK_DOT_D` ("last chance"). Past `RK_DOT_D` (40,000 km) she is **gone**
+  (`_go()`): no engine, no holds, no guidance computer; any key but time says nothing aboard
+  could turn her round. Short of escape she never goes, however far the apoapsis.
+- **Out there** (`step()`, state "gone") nothing is worked out any more: straight on at her
+  speed to infinity (`gone_r()`), and `>` / `<` go to a hundred million times
+  (`RK_DEEP_WARPS`). As the signal home passes a light-minute, an hour, a day (Voyager 1's own
+  mark, reached in the autumn of 2026), a year and the nearest star's distance, a line for each
+  (`RK_DOT_MILES`).
+- **The view** (`render_pale_dot()`, instead of everything else in `render_spaceflight()`):
+  black, a few stars that hold still, the sunlight scattered across the picture in soft dotted
+  rays leaning a little, as in the photograph (a scatter of dots read as noise), and in one of
+  them the Earth: a small disc while it is one, then `o`, then a pale `.` that grows fainter and
+  flickers further out but is never gone; the Moon a grey `.` beside it while they are more
+  than a cell apart. Along the bottom: how far (km, millions, AU, light-years: `rk_far()`), the
+  signal time (`rk_span()`), her speed, how long out, the time warp; how far in block letters on
+  a big window.
+- **The speech** (`RK_DOT_SPEECH`, `rk_typed()`, `draw_typed()`): asked for as "an ascii city
+  related parody of the speech ... with the same kind of tone and length" - "how every illegal
+  raver you've ever known took place on that blue dot" - typed "letter for letter, 8-bit style".
+  Carl Sagan's words are his estate's, so this is the city's own, written new: about 270 words in
+  eight paragraphs (the ravers in the hollow, the cab drivers, the fishermen, the claw machine,
+  the stadium, the karaoke bar, the noodle counter, the fortune teller, the Old One and his
+  mother, Chinatown's ramen, the fire escapes, the league... and "That was you."). A paragraph at
+  a time at `RK_TYPE` letters a second, in a dark box like an old game's, the letter just struck
+  white and a cursor blinking after it, each held `RK_TYPE_HOLD`; then quiet but for the marks.
+  A check makes sure the original's phrases are not in it.
+- **Letting her go**: `x` twice is ADRIFT - game over. You are back at the foot of the causeway
+  ("another stands on the pad"), and she goes on for the rest of the session (`_adrift`,
+  `adrift_now()`): mission control's screen has her at the bottom, LOST, how far and the signal
+  time, still going.
