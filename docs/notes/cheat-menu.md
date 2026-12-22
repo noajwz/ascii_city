@@ -63,6 +63,10 @@ festival in Chinatown.
 the nearest ocean pier, on to the night something comes up off it, and up it comes in four
 seconds - see What comes up off the end of the pier. `_` because it was one of three keys
 with no case twin left (`l` would pair with `L`, the strike).
+**`|`, the Flying Dutchman** (NIGHTS, on the fog night's row - "# fog  | dutchman" - because
+the column is at the 19 rows 80x24 allows): to the foot of the nearest ocean pier, on to her
+fog night, and she comes out of the fog in four seconds - see The Flying Dutchman. That leaves
+`}` the one key with no case twin.
 
 **Four columns** (`draw_cheats()`): NIGHTLIFE (the raves, the Strip, lemonade, the
 stargazer, closing time), MONEY and VIEWS; the PARTS OF TOWN (the districts `1`–`8`, then `9`

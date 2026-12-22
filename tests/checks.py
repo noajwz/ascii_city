@@ -28,7 +28,7 @@ ac.COAST = False
 # is no beach for the taxi or the checks' jumps to find.
 COAST_KINDS = ("beach", "seapier", "seawheel", "launchpad", "mission",
                "harbour", "gangway", "marina", "piertackle", "herring", "subpen",
-               "rocket", "deepone")
+               "rocket", "deepone", "dutchman")
 coast_jumps_ = [p_ for p_ in ac.CHEAT_HIDDEN if p_[2] in COAST_KINDS]
 coast_panel_ = [p_ for p_ in ac.CHEAT_PLACES if p_[2] in COAST_KINDS]
 ac.CHEAT_PLACES[:] = [p_ for p_ in ac.CHEAT_PLACES if p_[2] not in COAST_KINDS]
@@ -12989,6 +12989,132 @@ check("the night she comes up, the Old One in the sea cave bites more",
 ac.rain_intensity = rain0_
 ac.SNOW, ac.MOON_DIM = snow0_
 ac._night_skip, ac._deepone_at[0] = sk_o, None
+ac._night_cache.clear()
+
+# --- the Flying Dutchman ----------------------------------------------------------
+# Only in the fog, and rarely: a three-master under full sail comes out of the
+# fog past the end of the pier, glowing, in rags, and goes back into it.
+kd_ = [k_ for k_ in range(20000)
+       if ac.night(k_ * ac.NIGHT_LENGTH + 1.0 - ac._night_skip)["dutchman"]]
+check("the Flying Dutchman: very rare - about one night in sixty",
+      20000 / 100 < len(kd_) < 20000 / 40, "%d of 20000" % len(kd_))
+check("only on a fog night, and never with the fireworks, the drones or the deep one",
+      all(ac.night(k_ * ac.NIGHT_LENGTH + 1.0 - ac._night_skip)["fog"] for k_ in kd_)
+      and not any(ac.night(k_ * ac.NIGHT_LENGTH + 1.0 - ac._night_skip)[w_]
+                  for k_ in kd_ for w_ in ("alien", "fireworks", "drones", "deepone")))
+runs_, ways_ = [], []
+for k_ in kd_[:6] + [kd_[0] + 1]:
+    on_, n_ = False, 0
+    for s_ in range(int(ac.NIGHT_LENGTH)):
+        t_ = ac.dutch_t(k_ * ac.NIGHT_LENGTH + s_ + 0.5 - ac._night_skip)
+        if t_ is not None and not on_:
+            ways_.append(t_[1])
+        n_ += t_ is not None and not on_
+        on_ = t_ is not None
+    runs_.append(n_)
+check("she goes by twice in her night, one way and then back, and not the night after",
+      runs_[:6] == [2] * 6 and runs_[6] == 0 and ways_[:12] == [1, -1] * 6,
+      str(runs_) + str(ways_[:4]))
+sp_d = ac.find_place(x0, z0, "dutchman")
+sites_d = ac.dutch_sites(sp_d[0], sp_d[1], ac.DUTCH_SEEN)
+dsx_, dsz_ = min(sites_d, key=lambda s_: abs(s_[1] - sp_d[1]))
+check("| on the panel goes to the foot of a pier, and her line is out past the end",
+      sp_d == ac.find_place(x0, z0, "seapier") and dsx_ > sp_d[0] + 150.0
+      and all(ac.coast_kind(int((dsx_ + dx_) // ac.CELL), int((dsz_ + dz_) // ac.CELL))
+              == "sea" for dx_ in (-20.0, 0.0, 20.0)
+              for dz_ in (-ac.DUTCH_CROSS, 0.0, ac.DUTCH_CROSS)))
+sk_d = ac._night_skip
+T_D = 3000.0
+check("and it is her night, a fog night, and she comes in a few seconds",
+      ac.skip_to_dutchman(T_D) and ac.night(T_D)["dutchman"] and ac.night(T_D)["fog"]
+      and ac.dutch_t(T_D) is None and 0.5 < (ac.dutch_t(T_D + 5.0) or (0,))[0] < 1.5)
+
+
+def dutch_cells_(t_, on_=True, w_=160, h_=45, view_=None):
+    """What the boardwalk sees t_ seconds into her going by, against the same
+    fog night without her: the cells that differ, as (row, col)."""
+    sv_ = dict(ac._night_cache)
+    try:
+        now_ = ac._dutch_at[0] + t_
+        k_ = int((now_ + ac._night_skip) / ac.NIGHT_LENGTH)
+        out_ = []
+        for flag_ in (on_, False):
+            ac._night_cache[k_] = dict(ac.night(now_), dutchman=flag_)
+            v_ = view_ or ac.View(sp_d[0], sp_d[1], sp_d[2], w_, h_)
+            g_, c_, _ = ac.render_street(v_, now_)
+            out_.append([list(zip(gr_, cr_)) for gr_, cr_ in zip(g_, c_)])
+        return {(y_, x_) for y_ in range(len(out_[0])) for x_ in range(len(out_[0][0]))
+                if out_[0][y_][x_] != out_[1][y_][x_]}
+    finally:
+        ac._night_cache.clear()
+        ac._night_cache.update(sv_)
+
+
+rain0_ = ac.rain_intensity
+ac.rain_intensity = lambda now: 0.0
+seen_d = {t_: dutch_cells_(t_) for t_ in (3.0, 30.0, 54.0, 75.0, 105.0)}
+hz_d = ac.View(sp_d[0], sp_d[1], sp_d[2], 160, 45).horizon
+check("from the boardwalk: a light in the fog, the ship, nearly gone, back, gone",
+      0 < len(seen_d[3.0]) < len(seen_d[30.0]) and len(seen_d[30.0]) > 180
+      and len(seen_d[54.0]) < len(seen_d[30.0]) / 2 and len(seen_d[75.0]) > 120
+      and not seen_d[105.0], str({t_: len(c_) for t_, c_ in seen_d.items()}))
+cols_d = {x_ for _, x_ in seen_d[30.0]}
+rows_d = {y_ for y_, _ in seen_d[30.0]}
+check("she is big: her masts stand high over the horizon and she is long",
+      max(cols_d) - min(cols_d) > 35 and min(rows_d) < hz_d - 10
+      and max(rows_d) < hz_d + 4, "cols %d-%d rows %d-%d horizon %d" % (
+          min(cols_d), max(cols_d), min(rows_d), max(rows_d), hz_d))
+mid_d = {t_: sum(x_ for _, x_ in c_) / len(c_) for t_, c_ in seen_d.items() if c_}
+check("and she sails across: further along the sea the longer you watch",
+      abs(mid_d[75.0] - mid_d[30.0]) > 20, str(mid_d))
+fog_d = (ac.FOG, ac.FOG_DIM)
+ac.FOG, ac.FOG_DIM = 907, 908               # the fog's own, apart from hers
+sv_ = dict(ac._night_cache)
+now_ = ac._dutch_at[0] + 30.0
+k_ = int((now_ + ac._night_skip) / ac.NIGHT_LENGTH)
+ac._night_cache[k_] = dict(ac.night(now_), dutchman=False)
+g_d, c_d, _ = ac.render_street(ac.View(sp_d[0], sp_d[1], sp_d[2], 160, 45), now_)
+ac._night_cache.clear()
+ac._night_cache.update(sv_)
+in_fog_ = dutch_cells_(30.0)
+check("she is drawn only into what the fog has taken, never over anything nearer",
+      len(in_fog_) > 180 and all(g_d[y_][x_] in " .:" and c_d[y_][x_] in (0, 907, 908)
+                                 for y_, x_ in in_fog_))
+ac.FOG, ac.FOG_DIM = fog_d
+check("nothing of her on a fog night that is not hers",
+      not dutch_cells_(30.0, on_=False))
+ok_big_ = True
+for w_, h_ in ((300, 90), (451, 133), (97, 31), (60, 20)):
+    for t_ in (2.0, 13.0, 31.0, 53.0, 66.0, 90.0, 99.5):
+        try:
+            dutch_cells_(t_, w_=w_, h_=h_)
+        except Exception as e_:                         # noqa: BLE001
+            ok_big_ = False
+            print("   ", w_, h_, t_, repr(e_))
+head_d = ac.View(dsx_ - ac.DUTCH_OUT - 5.0, dsz_, math.pi / 2, 160, 45)
+roof_d = ac.View(sp_d[0], sp_d[1], sp_d[2], 160, 45)
+roof_d.eye = 30.0
+check("all of her draws at every size, up close from the pier's head, and from up high",
+      ok_big_ and len(dutch_cells_(30.0, view_=head_d)) > 300
+      and dutch_cells_(30.0, view_=roof_d) is not None)
+quiet_ = next(t_ for t_ in range(-30, -700, -10)
+              if ac.dutch_t(ac._dutch_at[0] + t_) is None
+              and ac.night(ac._dutch_at[0] + t_)["dutchman"])
+hints_ = [ac.dutch_hint(sp_d[0], sp_d[1], ac._dutch_at[0] + t_)
+          for t_ in (quiet_, 5.0, 25.0, 55.0, 85.0, 110.0)]
+check("the HUD: a bell in the fog, a light, a ship, her rags, gone, and what they say",
+      "bell" in hints_[0] and "a light" in hints_[1] and "full sail" in hints_[2]
+      and "rags" in hints_[3] and "no wake" in hints_[4]
+      and "an old man on the pier" in hints_[5]
+      and "Flying Dutchman" in "".join(ac.DUTCH_SAYS)
+      and ac.dutch_hint(sp_d[0] - 3000.0, sp_d[1], ac._dutch_at[0] + 20.0) == ""
+      and all(len("  ~ an old man on the pier: %s ~" % s_) < 102
+              for s_ in ac.DUTCH_SAYS), str(hints_))
+check("and the old boys at the tackle shop, and a letter in a bottle, know of her",
+      any("fog" in t_.lower() and "ship" in t_ for t_ in ac.TACKLE_TIPS)
+      and any("Cape" in n_ for n_ in ac.BOTTLE_NOTES))
+ac.rain_intensity = rain0_
+ac._night_skip, ac._dutch_at[0] = sk_d, None
 ac._night_cache.clear()
 
 # --- the long walk ----------------------------------------------------------------

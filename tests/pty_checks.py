@@ -645,6 +645,18 @@ def cases(run, report):
         print("    not at the pier, or nothing came up")
         do_ok = False
     ok &= do_ok
+    # The Flying Dutchman: | on the panel goes to the pier on her fog night,
+    # and out of the fog she comes - a light, then a ship under full sail.
+    fd_st, fd_out = run([(F1, .5), (b"|", 1.0), (b"", 22.0)], cols=300, rows=60)
+    fd_plain = ANSI.sub(b"", fd_out).decode("utf-8", "replace")
+    fd_ok = report("the Flying Dutchman: |, a light in the fog, full sail", fd_st,
+                   fd_out)
+    if fd_ok and fd_out and not ("in the fog: watch past the end" in fd_plain
+                                 and "a light out in the fog" in fd_plain
+                                 and "under full sail" in fd_plain):
+        print("    not at the pier, or she never came")
+        fd_ok = False
+    ok &= fd_ok
     # The rocket: i on the panel straps you in; space lights it; a tap of w
     # tips her over; the map and back, the view from outside and back; x
     # twice is the escape motor, and x once more is out on the causeway.

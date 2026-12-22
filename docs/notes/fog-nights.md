@@ -19,3 +19,6 @@ Its hash salt is 7 and not 4 for a reason worth keeping: on 4, night 0 was a fog
 histograms all went into the fog and failed at once. The fog is its own grey, `FOG` and `FOG_DIM` (248
 and 243, or white on eight colours): in `HAZE`, which is nearly black, it read as specks on the
 night rather than as fog, and it is thicker the deeper in.
+
+One fog night in seven the Flying Dutchman goes by past the end of the ocean pier, drawn after
+the fog and only into what it has taken - see The Flying Dutchman.

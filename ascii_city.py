@@ -19017,6 +19017,399 @@ def skip_to_deepone(now):
     return False
 
 
+# --- the Flying Dutchman ----------------------------------------------------------
+# Asked for on 2026-12-22: a ghost ship on fog nights - the Flying Dutchman. Very
+# rare, only in the fog: an old three-master under full sail comes out of the
+# fog past the end of every ocean pier, glowing, her sails in rags, a lantern
+# at her stern and nobody at the wheel, sails along the sea crossways to the
+# pier with no wind and no wake, and goes back into the fog. Twice in the
+# night, the second time the other way. She is drawn after the fog - the
+# fog takes everything past FOG_FAR, and she is seen when nothing out there
+# is - and only into the cells it has taken, so whatever is nearer stands in
+# front of her; buildings hide her as they hide anything.
+DUTCH_ODDS = 7          # one fog night in this many: about one night in sixty
+DUTCH_OUT = 95.0        # how far past the end of the pier she goes by
+DUTCH_LIFE = 100.0      # seconds, from the first light in the fog to the last
+DUTCH_AFTER = 30.0      # and the old men talk about her for this long after
+DUTCH_SEEN = 900.0      # how far off she can be seen
+DUTCH_CROSS = 260.0     # she comes from this far one side of the pier, and goes
+                        # as far the other
+DUTCH_LONG = 150.0      # stern to the tip of the bowsprit, in units
+_dutch_at = [None]      # the menu's |: her coming by in a moment, at this time
+
+# Her masts: where along her, and how high; the square sails on the two
+# forward ones, a tier at a time: (bottom, top, half width low, high).
+DUTCH_MASTS = ((30.0, 80.0), (66.0, 114.0), (100.0, 96.0))
+# Narrow enough that a gap shows between one mast's and the next: as wide as
+# they ought to be, they ran together into one grey mass from the shore.
+DUTCH_SAILS = (
+    (66.0, ((27.0, 52.0, 19.0, 17.0), (55.0, 79.0, 15.0, 12.0),
+            (82.0, 100.0, 10.0, 8.0))),
+    (100.0, ((24.0, 47.0, 13.0, 12.0), (50.0, 71.0, 11.0, 9.0),
+             (74.0, 88.0, 8.0, 6.0))),
+)
+DUTCH_LATEEN = ((12.0, 35.0), (45.0, 74.0), (33.0, 26.0))    # the mizzen's
+DUTCH_JIB = ((146.0, 33.0), (104.0, 70.0), (119.0, 27.0))
+# The rigging: the stays and the backstays, and the bowsprit. The shrouds
+# were here too, and from the boardwalk they were a thicket of slashes.
+DUTCH_LINES = (
+    ((66.0, 114.0), (100.0, 96.0)), ((100.0, 96.0), (148.0, 34.0)),
+    ((30.0, 80.0), (66.0, 62.0)), ((66.0, 114.0), (9.0, 31.0)),
+    ((122.0, 22.0), (148.0, 34.0)),
+)
+DUTCH_SIZE = 1.4        # how much bigger than an East Indiaman: a ghost's licence
+DUTCH_SHEER = ((0.0, 31.0), (24.0, 31.0), (30.0, 20.0), (100.0, 17.0),
+               (108.0, 23.0), (130.0, 23.0))     # the top of her hull, stern to bow
+
+
+def dutch_t(now):
+    """(seconds into her going by tonight, counting the old men's talk after
+    it, and which way she goes: 1 or -1), or None. Twice a night, at hashed
+    times, the second the other way; and one the menu called up besides."""
+    nt = night(now)
+    if not nt["dutchman"]:
+        return None
+    at = _dutch_at[0]
+    if at is not None and -60.0 <= now - at < DUTCH_LIFE + DUTCH_AFTER:
+        # The menu's: and none of the night's own in the minute before it,
+        # or she would be two ships at once.
+        return (now - at, 1) if now >= at else None
+    k = int((now + _night_skip) / NIGHT_LENGTH)
+    tn = now + _night_skip - k * NIGHT_LENGTH
+    m = _mix(k, 43, 613)
+    for lo, hi, bits, way in ((0.12, 0.34, m & 255, 1),
+                              (0.56, 0.78, (m >> 8) & 255, -1)):
+        t = tn - NIGHT_LENGTH * (lo + (hi - lo) * bits / 255.0)
+        if 0.0 <= t < DUTCH_LIFE + DUTCH_AFTER:
+            return t, way
+    return None
+
+
+def dutch_sites(x, z, reach):
+    """The line she sails along off each pier within reach: (x, z of where
+    she passes the pier)."""
+    out = []
+    if not COAST or x + reach < COAST_LAND * CELL:
+        return out
+    k = (int((z - reach) / CELL) - PIER_ROW) // PIER_GAP
+    while k * PIER_GAP + PIER_ROW <= (z + reach) / CELL:
+        pier = sea_pier(k * PIER_GAP + PIER_ROW)
+        k += 1
+        if pier is None:
+            continue
+        sx = (pier[2] + 1) * CELL + DUTCH_OUT
+        sz = (pier[0] + PIER_BROAD * 0.5) * CELL
+        if (sx - x) ** 2 + (sz - z) ** 2 < reach * reach:
+            out.append((sx, sz))
+    return out
+
+
+def dutch_alpha(t):
+    """How much of her there is: out of the fog, there, a moment when she is
+    nearly not, there again, and back into it."""
+    a = _ease(t / 14.0) * (1.0 - _ease((t - 82.0) / 18.0))
+    if 50.0 <= t < 57.0:
+        a *= 1.0 - 0.8 * math.sin((t - 50.0) / 7.0 * math.pi)
+    return a
+
+
+def _sheer(u):
+    pts = DUTCH_SHEER
+    if u <= pts[0][0]:
+        return pts[0][1]
+    for (u0, y0), (u1, y1) in zip(pts, pts[1:]):
+        if u <= u1:
+            return y0 + (y1 - y0) * (u - u0) / (u1 - u0)
+    return pts[-1][1]
+
+
+def _in_tri(u, y, tri):
+    (ax, ay), (bx, by), (cx, cy) = tri
+    d1 = (u - bx) * (ay - by) - (ax - bx) * (y - by)
+    d2 = (u - cx) * (by - cy) - (bx - cx) * (y - cy)
+    d3 = (u - ax) * (cy - ay) - (cx - ax) * (y - ay)
+    neg = d1 < 0 or d2 < 0 or d3 < 0
+    pos = d1 > 0 or d2 > 0 or d3 > 0
+    return not (neg and pos)
+
+
+def _torn(u, y, sail):
+    """A hole in a sail: rags, the same rags every night."""
+    m = _mix(int(u / 4.0) + sail * 61, int(y / 3.5), 4703)
+    return m % 11 == 0 or (m >> 5) % 29 == 0
+
+
+def dutch_column(u, cw):
+    """What of her a column at u along her can have in it at all, worked
+    out once a column so each row asks only that: (u, cw, the stern lantern,
+    the mast heads' fires, the pennant, the hull's sheer or None, a port
+    column, a cabin window column, the sail tiers, the triangles, the masts,
+    the lines)."""
+    if not -2.0 <= u <= DUTCH_LONG + 2.0:
+        return None
+    hull = _sheer(u) if 0.3 <= u <= 131.0 else None
+    return (u, cw, abs(u - 2.0) < cw * 0.6,
+            [(mu, top) for mu, top in DUTCH_MASTS if abs(u - mu) < cw * 0.6],
+            50.0 <= u <= 66.0, hull,
+            18.0 <= u <= 106.0 and 3.0 <= u % 10.0 <= 6.5,
+            6.0 <= u <= 21.0 and u % 5.0 < 2.6,
+            [(n, mu, m_, tier) for n, (mu, tiers) in enumerate(DUTCH_SAILS)
+             for m_, tier in enumerate(tiers) if abs(u - mu) <= max(tier[2], tier[3])],
+            [(n, tri) for n, tri in ((8, DUTCH_LATEEN), (9, DUTCH_JIB))
+             if min(p[0] for p in tri) <= u <= max(p[0] for p in tri)],
+            [(mu, top) for mu, top in DUTCH_MASTS if abs(u - mu) < max(0.8, cw * 0.5)],
+            [ln for ln in DUTCH_LINES
+             if min(ln[0][0], ln[1][0]) - cw <= u <= max(ln[0][0], ln[1][0]) + cw])
+
+
+def dutch_top(col):
+    """The highest anything in a column of her can be, in her own units."""
+    (u, cw, lantern, fires, pennant, sheer, port, cabin, sails, tris, masts,
+     lines) = col
+    top = max([sheer or 0.0, 38.0 if lantern else 0.0, 117.0 if pennant else 0.0]
+              + [t + 4.0 for _, t in fires] + [t for _, t in masts]
+              + [tier[1] + 1.0 for _, _, _, tier in sails]
+              + [max(p[1] for p in tri) for _, tri in tris]
+              + [max(a[1], b[1]) + 3.0 for a, b in lines])
+    return top
+
+
+def dutch_part(col, y, chh, now):
+    """What of her is at y up from the sea in a column (dutch_column()), a
+    cell being chh units high there: (what, glyph or None), or None. The
+    glyph for the lines and the lights; the painter makes the edges."""
+    if y < 0.0 or col is None:
+        return None
+    (u, cw, lantern, fires, pennant, sheer, port, cabin, sails, tris, masts,
+     lines) = col
+    # Lights first, over everything: her stern lantern, the lit ports, and
+    # St Elmo's fire at the mast heads.
+    if lantern and abs(y - 36.0) < chh * 0.6:
+        return "light", "o"
+    for mu, top in fires:
+        if abs(y - top - 1.5) < chh * 0.6:
+            return "fire", "*+"[int(now * 5.0 + mu) % 2]
+    # The pennant, from the main top, streaming aft: she sails into the wind.
+    if pennant:
+        wave = 1.2 * math.sin(u * 0.5 + now * 4.0) * (66.0 - u) / 16.0
+        if abs(y - (113.0 - (66.0 - u) * 0.12 + wave)) < max(chh * 0.5,
+                                                            1.6 * (u - 48.0) / 18.0):
+            return "pennant", None
+    if sheer is not None and y <= sheer and 6.0 - y * 0.18 <= u <= 112.0 + y * 0.6:
+        if port and 8.0 <= y <= 11.5:
+            lit = _mix(int(u / 10.0), 3, 4707) % 3 == 0
+            return ("light", "#") if lit else ("port", None)
+        if cabin and 21.0 <= y <= 26.0:
+            return "light", "#"           # the great cabin's windows, astern
+        return "hull", None
+    # The sails, in rags.
+    for n, mu, m_, (b, tp, wb, wt) in sails:
+        if not b - 3.0 <= y <= tp:
+            continue
+        f = (y - b) / (tp - b)
+        hw = wb + (wt - wb) * max(0.0, f)
+        s = (u - mu) / hw
+        if abs(s) > 1.0:
+            continue
+        if abs(y - tp) < chh * 0.6:
+            return "yard", "="
+        # The foot of it bellied and ragged.
+        foot = (b + 2.5 * (1.0 - s * s)
+                + (_mix(int(u / 3.0), m_ + n * 7, 4709) % 4) * 1.2)
+        if y < foot:
+            continue
+        return ("hole" if _torn(u, y, n * 4 + m_) else "sail"), None
+    for n, tri in tris:
+        if _in_tri(u, y, tri):
+            return ("hole" if _torn(u, y, n) else "sail"), None
+    # The masts and the lines.
+    for mu, top in masts:
+        if y <= top:
+            return "mast", "|"
+    for (ax, ay), (bx, by) in lines:
+        if min(ay, by) - chh <= y <= max(ay, by) + chh:
+            dx, dy = bx - ax, by - ay
+            f = ((u - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)
+            f = max(0.0, min(1.0, f))
+            ex, ey = (u - ax - dx * f) / cw, (y - ay - dy * f) / chh
+            if ex * ex + ey * ey < 0.3:
+                sx_, sy_ = dx / cw, dy / chh
+                g = ("|" if abs(sx_) < abs(sy_) * 0.4
+                     else "-" if abs(sy_) < abs(sx_) * 0.4
+                     else "/" if sx_ * sy_ > 0 else "\\")
+                return "line", g
+    return None
+
+
+def draw_dutchman(ch, co, v, walls, now):
+    """Her, off every pier in reach, if she is going by now."""
+    got = dutch_t(now)
+    if got is None or got[0] >= DUTCH_LIFE:
+        return
+    t, way = got
+    for sx, sz in dutch_sites(v.x, v.z, DUTCH_SEEN):
+        zc = sz + way * (t / DUTCH_LIFE - 0.5) * 2.0 * DUTCH_CROSS
+        _draw_dutch_at(ch, co, v, walls, sx, zc, way, dutch_alpha(t), now)
+
+
+def _draw_dutch_at(ch, co, v, walls, sx, zc, way, alpha, now):
+    if alpha < 0.02:
+        return
+    # Where on the screen she can be: her corners, on the line she sails.
+    cols, rows = [], []
+    g = DUTCH_SIZE
+    for u in (0.0, DUTCH_LONG):
+        for y in (0.0, 118.0):
+            pr = v.project(sx, y * g, zc + way * (u - DUTCH_LONG * 0.5) * g)
+            if pr is not None:
+                cols.append(pr[0])
+                rows.append(pr[1])
+    if not cols:
+        return
+    c0 = max(0, int(min(cols)) - 1) if len(cols) == 4 else 0
+    c1 = min(v.width - 1, int(max(cols)) + 1) if len(cols) == 4 else v.width - 1
+    r0 = max(0, int(min(rows)) - 1)
+    r1 = min(v.height - 1, int(max(rows)) + 1)
+    if c0 > c1 or r0 > r1:
+        return
+    cells = {}
+    for c in range(c0, c1 + 1):
+        a = (c - v.cx) / v.fx
+        den = v.dx + a * v.dz
+        if abs(den) < 1e-6:
+            continue
+        p = (sx - v.x) / den
+        if p < NEAR_Z:
+            continue
+        z = v.z + p * (v.dz - a * v.dx)
+        u = (z - zc) * way / g + DUTCH_LONG * 0.5
+        if not -2.0 <= u <= DUTCH_LONG + 2.0:
+            continue
+        cw, chh = p / v.fx / g, p / v.fy / g
+        col = dutch_column(u, cw)
+        if col is None:
+            continue
+        # From the highest thing in this column down to the sea, no further.
+        top = v.horizon + (v.eye - dutch_top(col) * g) * v.fy / p - 1.0
+        foot = v.horizon + v.eye * v.fy / p + 1.0
+        for r in range(max(r0, int(top)), min(r1, int(foot)) + 1):
+            y = (v.eye - (r - v.horizon) * p / v.fy) / g
+            got = dutch_part(col, y, chh, now)
+            if got is not None:
+                cells[(r, c)] = (got[0], got[1], p)
+    _dutch_paint(ch, co, v, walls, cells, alpha, now)
+
+
+def _dutch_paint(ch, co, v, walls, cells, alpha, now):
+    """Her cells as a ghost: the edges of the hull and the sails bright, the
+    rest thin and coming and going, the lights steady; only into what the
+    fog has taken, and lighting the fog round her."""
+    bright, dim = mus("ghost"), mus("wraith")
+    tick = int(now * 3.0)
+    breath = alpha * (0.88 + 0.12 * math.sin(now * 0.7))
+    fogged = v.fog
+    clear = (" ", ".", ":")
+
+    def open_(r, c):
+        return not fogged or (ch[r][c] in clear and co[r][c] in (0, FOG, FOG_DIM))
+
+    kin = {"hull": 1, "port": 1, "light": 1, "sail": 2, "hole": 2}
+    grp = {rc: kin.get(cell[0], 0) for rc, cell in cells.items()}
+    for (r, c), (part, g, d) in cells.items():
+        h = _mix(c, r * 7 + tick, 4711) % 1000 / 1000.0
+        if part in ("light", "fire"):
+            if h > 0.3 + breath:
+                continue
+            attr = mus("lime") if part == "light" else mus("ice")
+        elif part == "hole":
+            continue                      # the fog through the rags
+        elif part in ("hull", "sail", "port"):
+            k_ = 2 if part == "sail" else 1
+            up, down = grp.get((r - 1, c)) == k_, grp.get((r + 1, c)) == k_
+            left, right = grp.get((r, c - 1)) == k_, grp.get((r, c + 1)) == k_
+            if part == "port":
+                g, attr = " ", 0
+            elif not up:
+                g, attr = ("_" if part == "hull" else "-"), bright
+            elif part == "hull" and not down:
+                g, attr = "~", dim             # where she is in the sea
+            elif not left:
+                g, attr = "(", bright
+            elif not right:
+                g, attr = ")", bright
+            elif part == "sail" and not down:
+                g, attr = "'", bright
+            else:
+                # Inside: planking along the hull, the cloth of the sails;
+                # thin, and the fog through it.
+                if h > breath * 0.9:
+                    continue
+                g = ("=" if r % 2 else ":") if part == "hull" else ":."[h > 0.7]
+                attr = dim
+            if attr == bright and h > 0.15 + breath:
+                continue
+        else:                             # the masts, the yards, the lines
+            if h > 0.1 + breath:
+                continue
+            g = g or "~"
+            attr = bright if part in ("mast", "yard", "pennant") else dim
+        if not open_(r, c) or hidden(walls, c, r, d):
+            continue
+        ch[r][c], co[r][c] = g, attr
+    if fogged and cells:
+        # The fog round her, lit by her.
+        for (r, c) in list(cells)[::3]:
+            for dr, dc in ((-1, 0), (0, -2), (0, 2), (1, 0)):
+                rr, cc = r + dr, c + dc
+                if (0 <= rr < v.height and 0 <= cc < v.width and (rr, cc) not in cells
+                        and ch[rr][cc] in clear and co[rr][cc] in (0, FOG, FOG_DIM)
+                        and _mix(cc, rr + tick, 4713) % 1000 < 90 * alpha):
+                    ch[rr][cc], co[rr][cc] = ".", dim
+
+
+DUTCH_SAYS = [
+    "\"the Flying Dutchman. trying to round the Cape since 1641\"",
+    "\"van der Decken swore he'd round it if it took till doomsday\"",
+    "\"never hail her. they ask you to take letters home - to the dead\"",
+    "\"see her and you'll not see harbour. I've seen her four times\"",
+]
+
+
+def dutch_hint(x, z, now):
+    """For the HUD, on her night, near enough a pier: a bell out in the fog,
+    then what is going by, then what the old men on the pier say."""
+    if not night(now)["dutchman"] or not dutch_sites(x, z, DUTCH_SEEN):
+        return ""
+    got = dutch_t(now)
+    if got is None:
+        if dutch_sites(x, z, 300.0):
+            return "  ~ a ship's bell, out in the fog past the pier. there is no buoy ~"
+        return ""
+    t = got[0]
+    if t < 14.0:
+        return "  ~ a light out in the fog, past the end of the pier ~"
+    if t < 40.0:
+        return "  ~ a ship under full sail, out of the fog - and not a breath of wind ~"
+    if t < 70.0:
+        return "  ~ three masts, a high stern, her sails in rags. nobody at the wheel ~"
+    if t < DUTCH_LIFE:
+        return "  ~ she is going back into the fog. no wake behind her ~"
+    k = _mix(int((now + _night_skip) / NIGHT_LENGTH), 47, 613) + (got[1] > 0)
+    return "  ~ an old man on the pier: %s ~" % DUTCH_SAYS[k % len(DUTCH_SAYS)]
+
+
+def skip_to_dutchman(now):
+    """The menu's |: on to the next night she comes by - a fog night - and
+    here she comes in a few seconds."""
+    global _night_skip
+    for _ in range(FOG_ODDS * DUTCH_ODDS * 8):
+        if night(now)["dutchman"]:
+            _dutch_at[0] = now + 4.0
+            return True
+        _night_skip += NIGHT_LENGTH
+    return False
+
+
 # --- the blimp --------------------------------------------------------------------
 # One night in BLIMP_ODDS a blimp is out over the city - one to a square of it
 # BLIMP_TILE across, so wherever you are there is one about - going slowly round
@@ -26608,6 +27001,9 @@ def night(now):
         got["deepone"] = (_mix(k, 29, 613) % DEEPONE_ODDS == 0 and not got["alien"]
                           and not got["fog"] and not got["fireworks"]
                           and not got["drones"])
+        # The Flying Dutchman: only in the fog, and not with a show on.
+        got["dutchman"] = (got["fog"] and _mix(k, 41, 613) % DUTCH_ODDS == 0
+                           and not got["fireworks"] and not got["drones"])
         # The surf glowing: on its own, whatever else the night is.
         got["glowsea"] = _mix(k, 13, 613) % GLOWSEA_ODDS == 0 and not got["alien"]
         if got["alien"]:
@@ -27335,6 +27731,8 @@ def render_street(v, now):
         draw_hollow_rave(ch, co, v, walls, rave[0], rave[1], now, wet)
     if v.fog:
         draw_fog(ch, co, v, walls, now)
+    if COAST and v.x + DUTCH_SEEN > COAST_LAND * CELL:
+        draw_dutchman(ch, co, v, walls, now)    # after the fog: seen through it
     draw_rain(ch, co, v, walls, now, wet)
     draw_snow(ch, co, v, walls, now)
     return ch, co, wet
@@ -32715,6 +33113,7 @@ CHEAT_PLACES = [
     ('"', "fortune teller", "fortune"),
     ("*", "dragon dance", "festival"),
     ("_", "the deep one", "deepone"),
+    ("|", "dutchman", "dutchman"),      # on the fog night's row
 ]
 
 # Off the panel, for the pty checks alone: with ASCII_CITY_TEST set, ctrl-a and
@@ -33734,7 +34133,7 @@ def find_place(x, z, kind):
         return _festival_spot(x, z)
     if kind == "beach":
         return _beach_spot(x, z)
-    if kind == "seapier" or kind == "deepone":
+    if kind in ("seapier", "deepone", "dutchman"):
         return _sea_pier_spot(x, z)
     if kind == "launchpad":
         return _launch_spot(x, z)
@@ -33917,6 +34316,14 @@ CHEAT_MORE = ["pilot", "rocket", "eldrive", "center", "bar",
               "lowroof", "washing", "bowling", "lair", "vending", "store", "festival"]
 
 
+def fog_row(names):
+    """The fog night's row on the panel, and the Flying Dutchman's on it: the
+    panel is as tall as an 80x24 window allows, and she only sails in fog."""
+    if "dutchman" in names:
+        return ("#", "fog  %s %s" % names["dutchman"])
+    return ("#", "a fog night")
+
+
 def draw_cheats(ch, co, note):
     """The panel, drawn over the live frame rather than instead of it, so that
     what you change to the weather happens in front of you.
@@ -33949,7 +34356,7 @@ def draw_cheats(ch, co, note):
            ("z", "a lantern night"), ("!", "fireworks night"),
            ("y", "a drone show"), ("j", "glowing sea"), ("p", "a blimp"),
            ("@", "dawn"),
-           ("&", "a blackout"), ("#", "a fog night"),
+           ("&", "a blackout"), fog_row(names),
            ("F1", " close")]
     more = [("", "AND THE REST")] + [names[k] for k in CHEAT_MORE if k in names]
     more.append(("\\", "storm far ahead"))
@@ -33980,6 +34387,8 @@ def draw_cheats(ch, co, note):
             if k:
                 _text(ch, co, y, cx, k, GOLD)
                 _text(ch, co, y, cx + 2, label[:col - 3], HUD)
+                if (k, label) == fog_row(names) and "dutchman" in names:
+                    _text(ch, co, y, cx + 7, names["dutchman"][0], GOLD)
             elif label:
                 _text(ch, co, y, cx, label[:col - 1], GOLD)
     if note:
@@ -40024,7 +40433,8 @@ BOTTLE_NOTES = ["\"the old one in the woods' lake is real. I saw it. bread. - M\
                 "\"the slots pay best after midnight. a friend.\"",
                 "\"if you can read this you are standing on a beach. hello.\"",
                 "\"it came up off the end of the pier and looked at me. white. "
-                "whiskers to the sea. - M\""]
+                "whiskers to the sea. - M\"",
+                "\"to my wife, Amsterdam. we are off the Cape. home soon. - W.\""]
 
 FISH_ART = {
     "round": ["      _.-~~-._    ",
@@ -41601,6 +42011,8 @@ TACKLE_TIPS = [
     "Somebody saw the old one in the woods' lake. Thirty kilos of carp. Bread.",
     "Some nights something comes up off the end of the pier. The old boys say it's "
     "the Old One's mother.",
+    "Fog nights the old boys stay out on the pier late. Say a ship goes by that "
+    "isn't there.",
     "Rain brings the eels up. And they feed at dawn, if you ever see one.",
     "A glow float, at night - you'll see it go under from the end of the pier.",
     "They fish the fountain on the Strip. Security don't like it. Koi fetch a fortune.",
@@ -47895,6 +48307,7 @@ MUS_256 = {
     "umber": 95, "ochre": 178, "olive": 100, "peach": 223, "slate": 67,
     "lcd0": 22, "lcd1": 64, "lcd2": 106, "lcd3": 149,
     "felt": 28,             # the pool table's cloth, under the lamps
+    "ghost": 158, "wraith": 72,     # the Flying Dutchman, in the fog
 }
 MUS_RAMP = " .:-=+*#%@"
 
@@ -47914,7 +48327,7 @@ def mus(name):
             "olive": GRASS, "peach": STAR_WARM, "slate": RAIN_FAR,
             "lcd0": GRASS, "lcd1": GRASS,
             "lcd2": FIREFLY, "lcd3": FIREFLY, "dim": HAZE, "dark": HAZE, "ink": HAZE,
-            "felt": GRASS}
+            "felt": GRASS, "ghost": FIREFLY, "wraith": GRASS}
     return near.get(name, NEON[0][0] if name in ("hot", "pink") else NEON[0][1])
 
 
@@ -51105,6 +51518,12 @@ def main(stdscr):
                                 force_rave(now)
                                 note = "-> the woods rave (starting)"
                                 note_at = now
+                            if kind == "dutchman":
+                                # On to a night she comes by, and here she
+                                # comes out of the fog in a few seconds.
+                                skip_to_dutchman(now)
+                                note = "-> the pier, in the fog: watch past the end"
+                                note_at = now
                             if kind == "deepone":
                                 # The same again: on to its night, and up it
                                 # comes in a few seconds, out past the pier.
@@ -52992,6 +53411,7 @@ def main(stdscr):
                 or launch_hint(cam_x, cam_z, now)
                 or harbour_hint(cam_x, cam_z, now)
                 or deepone_hint(cam_x, cam_z, now)
+                or dutch_hint(cam_x, cam_z, now)
                 or ("  ~ the aurora is out - look east, over the sea ~"
                     if aurora_out(now) > 0.3 else "")
                 or ("  ~ a drone show over the sea ~"
