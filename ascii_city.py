@@ -803,6 +803,8 @@ def district(i, j):
         if (0 < back <= HOTEL_DEEP and not DISTRICTS[district_at(i, j)]["park"]
                 and not river_at(i, j)):
             return SPACE_HQ if launch_hq(j) else SEAFRONT_ROW
+    if canal_quarter(i, j):
+        return CANALS
     if woods_at(i, j):
         return WOODS
     if industrial_at(i, j):
@@ -1952,7 +1954,8 @@ def deck_at(i, j):
         kind = coast_kind(i, j)
         if kind is not None:
             return kind in ("bridge", "pier", "jetty", "quay")
-    return bridge_at(i, j) or pier_at(i, j) or fair_pier_at(i, j)
+    return (bridge_at(i, j) or pier_at(i, j) or fair_pier_at(i, j)
+            or canal_bridge_at(i, j))
 
 
 BRIDGE_ODDS = 4        # one avenue in this many gets a crossing
@@ -1971,6 +1974,8 @@ def bridge_at(i, j):
         return False
     if COAST and i >= COAST_LAND and coast_kind(i, j) is not None:
         return False                    # the coast road's own bridge, not this
+    if canal_span(i) is not None:
+        return False                    # a canal comes down to the river here
     if grand_at(i):
         return True
     # The big bridge is the only way onto the headland: no ordinary crossing
@@ -1980,6 +1985,317 @@ def bridge_at(i, j):
     if span is not None and abs(i - (span[0] + span[1] // 2)) <= reach:
         return False
     return _mix(i // XP, 0, 719) % BRIDGE_ODDS == 0
+
+
+# --- the canal quarter ------------------------------------------------------------
+# Asked for on 2026-12-22, from a list of new parts of town: "The canal
+# quarters sound very cool." On the far bank of the river, one in every
+# CANAL_GAP cells along it: every other avenue there is a canal instead of a
+# street, running down into the river, with a stone quay along each side, a
+# humpback bridge wherever a cross street goes over, houseboats moored along
+# the quays with their windows lit, lamps and trees, and the houses tall and
+# narrow - a cell each, as everything is here - with gables over them.
+# The water is water like the river's (water_at()), so it moves, takes the
+# light and the reflections the river does, and keeps the cars, the walkers
+# and the walk round town out of it without anything else being told.
+CANAL_GAP = 240         # cells along the river from one canal quarter to the next
+CANAL_HALF = 22         # half its width along the river, in cells
+CANAL_DEEP = 26         # and how far back from the far bank it goes
+CANAL_HEAD = 70         # cells it keeps from the big bridge's avenue: the headland's
+CANAL_GABLE = 3.0       # how far a house's gable rises over its sides
+CANAL_SEEN = 130.0      # how far off the boats, lamps, trees and bridges are drawn
+CANAL_LAMP = 13.0       # between the lamps along a quay
+CANAL_TREE = 9.5        # and the trees
+CANAL_BOAT = 15.0       # the moorings along a quay, one boat a slot at most
+CANAL_BOAT_L = 10.5     # a houseboat, long
+CANALS = dict(key="", name="the canals", weight=0, scale=0.55, lo=11.0, hi=15.5,
+              dens=(0.42, 0.78), flat=0.10, hung=0.0, smoke=0.25, bulb=0.45,
+              neon=(2, 5), lantern=0.0, park=False,
+              glyphs="#8", band=None, mullion=False, ground="n", gap=2,
+              pal="red", roof="^", whole_floors=False, cjk=False, gable=True)
+_canal_cache = {}
+
+
+def canal_home(i):
+    """(ci, parity) of the canal quarter in this stretch of river: its middle
+    column, and which avenues in it are canals. None where there is none - by
+    the headland, or where it would reach the coast."""
+    k = i // CANAL_GAP
+    hit = _canal_cache.get(k, 0)
+    if hit != 0:
+        return hit
+    m = _mix(k, 0, 7301)
+    ci = k * CANAL_GAP + 60 + m % (CANAL_GAP - 120)
+    hit = (ci, (m >> 12) & 1)
+    span = grand_avenue(ci)
+    if span is not None and abs(ci - (span[0] + span[1] // 2)) < CANAL_HEAD:
+        hit = None                      # the headland's water, the bay: not here
+    elif COAST and ci + CANAL_HALF + 40 >= COAST_LAND:
+        hit = None
+    _canal_cache[k] = hit
+    return hit
+
+
+def far_shore(i):
+    """The first row of dry land on the far bank in column i, counting away
+    from the water: the river is lo < j < hi."""
+    return math.floor(river_span(i)[0])
+
+
+def canal_quarter(i, j):
+    """Is this cell in a canal quarter: within CANAL_HALF of its middle along
+    the river, and up to CANAL_DEEP back from the far bank."""
+    home = canal_home(i)
+    if home is None or abs(i - home[0]) > CANAL_HALF:
+        return False
+    s = far_shore(i)
+    return s - CANAL_DEEP < j <= s
+
+
+def canal_span(i):
+    """(first column, width) of the canal this column is part of, or None:
+    every other avenue in the quarter, by the quarter's own parity."""
+    home = canal_home(i)
+    if home is None or abs(i - home[0]) > CANAL_HALF + 3:
+        return None
+    span = road_span(i, XP, 91)
+    if span is None or (span[0] // XP + home[1]) % 2:
+        return None
+    if abs(span[0] + span[1] // 2 - home[0]) > CANAL_HALF - 2:
+        return None                     # the edges of the quarter stay streets
+    return span
+
+
+def canal_at(i, j):
+    """A canal: water, down the middle of an avenue in the quarter."""
+    return canal_span(i) is not None and canal_quarter(i, j)
+
+
+def canal_bridge_at(i, j):
+    """Where a cross street goes over a canal: a bridge, which you can stand on."""
+    return canal_at(i, j) and _is_road(j, ZP, 137)
+
+
+def canal_quay_at(i, j):
+    """The quay beside a canal: the column either side of it, open and paved,
+    where the first house of the block would have been."""
+    if not canal_quarter(i, j) or canal_span(i) is not None:
+        return False
+    return canal_span(i - 1) is not None or canal_span(i + 1) is not None
+
+
+def canals_about(x, z, reach):
+    """Each canal near a point: (west x, east x, south z, north z) of its
+    water, in world units, and the column it starts at."""
+    out = []
+    i0 = int(x // CELL)
+    seen = set()
+    for k in (i0 // CANAL_GAP - 1, i0 // CANAL_GAP, i0 // CANAL_GAP + 1):
+        home = canal_home(k * CANAL_GAP + CANAL_GAP // 2)
+        if home is None:
+            continue
+        ci = home[0]
+        if abs(ci * CELL - x) > reach + CANAL_HALF * CELL:
+            continue
+        for i in range(ci - CANAL_HALF, ci + CANAL_HALF + 1):
+            span = canal_span(i)
+            if span is None or span[0] in seen:
+                continue
+            seen.add(span[0])
+            s = far_shore(span[0])
+            out.append(((span[0]) * CELL, (span[0] + span[1]) * CELL,
+                        (s - CANAL_DEEP + 1) * CELL, (s + 1) * CELL, span[0]))
+    return out
+
+
+def gable_top(b, u):
+    """How high a canal house is at u along its front: its gable's shape,
+    stepped, bell or plain, by the house - the sides CANAL_GABLE under the
+    top."""
+    x = abs(2.0 * u / CELL - 1.0)              # 0 in the middle, 1 at the sides
+    side = b["height"] - CANAL_GABLE
+    kind = b["seed"] % 3
+    if kind == 0:                              # stepped: three steps each side
+        f = 1.0 if x < 0.3 else 0.66 if x < 0.6 else 0.33 if x < 0.85 else 0.0
+    elif kind == 1:                            # bell: a neck and its shoulders
+        f = 1.0 if x < 0.32 else max(0.0, 0.55 * (1.0 - ((x - 0.32) / 0.68) ** 2))
+    else:                                      # plain: a point
+        f = max(0.0, 1.0 - x)
+    return side + CANAL_GABLE * f
+
+
+def draw_canal_things(ch, co, v, walls, now, wet):
+    """Everything on and along the canals in reach: the stone edge of each
+    quay, the bridges, the houseboats, the lamps and the trees."""
+    reach = CANAL_SEEN
+    for xa, xb, za, zb, i0 in canals_about(v.x, v.z, reach):
+        if v.x < xa - reach or v.x > xb + reach or v.z < za - reach or v.z > zb + reach:
+            continue
+        # The quay's edge, a stone line along the water, near you only.
+        for x in (xa, xb):
+            z = max(za, v.z - 70.0)
+            while z < min(zb, v.z + 70.0):
+                d = math.hypot(x - v.x, z - v.z)
+                # Thinner close to: at arm's length every point was its own
+                # row, and the edge came out as a band of bars.
+                if d > 5.0 and not _is_road(int(z // CELL), ZP, 137):
+                    put_point(ch, co, v, walls, x, 0.05, z, "_" if d < 14.0 else "=",
+                              CURB)
+                z += 0.7 + d * 0.02
+        draw_canal_bridges(ch, co, v, walls, xa, xb, za, zb, now, wet)
+        draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet)
+        draw_canal_lamps(ch, co, v, walls, xa, xb, za, zb, i0, now, wet)
+
+
+def draw_canal_bridges(ch, co, v, walls, xa, xb, za, zb, now, wet):
+    """A humpback bridge over the canal at every cross street: a brick parapet
+    each side rising to the middle, the arch under it you see from along the
+    water, a lamp at each corner and a bike or two left against the rail."""
+    j = int(za // CELL)
+    while j * CELL < zb:
+        span = road_span(j, ZP, 137)
+        if span is None:
+            j += 1
+            continue
+        z0, z1 = span[0] * CELL, (span[0] + span[1]) * CELL
+        j = span[0] + span[1]
+        mz = (z0 + z1) * 0.5
+        if (((xa + xb) * 0.5 - v.x) ** 2 + (mz - v.z) ** 2) > CANAL_SEEN ** 2:
+            continue
+        n = 16
+        for side, z in ((0, z0 + 0.35), (1, z1 - 0.35)):
+            for k in range(n + 1):
+                t = k / float(n)
+                x = xa - 0.6 + (xb - xa + 1.2) * t
+                hump = 0.8 * math.sin(math.pi * t)
+                put_point(ch, co, v, walls, x, 1.1 + hump, z, "=", ROOF)     # coping
+                put_point(ch, co, v, walls, x, 0.65 + hump, z, "#", CURB)
+            # The arch, seen from along the canal: the soffit rising over the
+            # water to the middle.
+            for k in range(1, n):
+                t = k / float(n)
+                x = xa + (xb - xa) * t
+                y = -0.4 + 1.0 * math.sin(math.pi * t)
+                put_point(ch, co, v, walls, x, y, z - 0.35 if side else z + 0.35,
+                          "-" if 0.3 < t < 0.7 else ("/" if t < 0.5 else "\\"), CURB)
+            for x in (xa - 0.6, xb + 0.6):
+                for h in (1.5, 2.3, 3.1):
+                    put_point(ch, co, v, walls, x, h, z, "|", CONCRETE)
+                put_lit(ch, co, v, walls, x, 3.7, z, "o", BULB, max(wet, 0.3), now)
+            m = _mix(int(xa), span[0], 7303 + side)
+            if m % 3 == 0:                      # a bike against the rail
+                x = xa + (xb - xa) * (0.25 + (m >> 4) % 50 / 100.0)
+                for dx, g in ((-0.45, "o"), (0.0, "-"), (0.45, "o")):
+                    put_point(ch, co, v, walls, x + dx, 0.55 + 0.8 * math.sin(
+                        math.pi * (x - xa) / max(1.0, xb - xa)),
+                        z - 0.3 if side else z + 0.3, g, CONCRETE)
+
+
+def draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
+    """Houseboats moored along both quays: a long low hull, a cabin on it with
+    its windows lit, pots of something on the roof, a stovepipe with smoke
+    going up. As points in the world, not a sprite: looked at from a quay
+    you see one end-on, and a picture of its side would be wrong."""
+    for side, x in ((0, xa + 1.3), (1, xb - 1.3)):
+        z = za + 3.0
+        slot = 0
+        while z + CANAL_BOAT_L < zb - 3.0:
+            m = _mix(i0, slot, 7305 + side)
+            slot += 1
+            z0 = z
+            z += CANAL_BOAT
+            if m % 9 < 4 or abs(z0 - v.z) > CANAL_SEEN or abs(x - v.x) > CANAL_SEEN:
+                continue
+            if _is_road(int(z0 // CELL), ZP, 137) or _is_road(
+                    int((z0 + CANAL_BOAT_L) // CELL), ZP, 137):
+                continue                        # not under a bridge
+            draw_houseboat(ch, co, v, walls, x, z0, z0 + CANAL_BOAT_L, m, now, wet)
+
+
+def draw_houseboat(ch, co, v, walls, x, z0, z1, m, now, wet):
+    hull = (WOOD, BARK, ROU_BLACK)[m % 3]
+    bob = 0.06 * math.sin(now * 0.9 + z0)
+    z = z0
+    while z <= z1:
+        put_point(ch, co, v, walls, x - 1.0, 0.35 + bob, z, "=", hull)
+        put_point(ch, co, v, walls, x + 1.0, 0.35 + bob, z, "=", hull)
+        z += 0.4
+    for zz in (z0, z1):                         # the ends of the hull
+        for dx in (-0.6, 0.0, 0.6):
+            put_point(ch, co, v, walls, x + dx, 0.35 + bob, zz, "=", hull)
+    c0, c1 = z0 + 1.4, z1 - 1.6                 # the cabin
+    z = c0
+    n = 0
+    while z <= c1:
+        lit = _mix(int(z * 2.0), m, 7307) % 4 != 0
+        for dx in (-0.85, 0.85):
+            put_point(ch, co, v, walls, x + dx, 1.05 + bob, z,
+                      "#" if lit and n % 3 else "|", BULB if lit and n % 3 else hull)
+            put_point(ch, co, v, walls, x + dx, 1.75 + bob, z, "_", CONCRETE)
+        z += 0.5
+        n += 1
+    for zz in (c0, c1):
+        put_point(ch, co, v, walls, x, 1.05 + bob, zz, "#" if m & 8 else "|",
+                  BULB if m & 8 else hull)
+    for k in range(int(m >> 5) % 4 + 1):        # pots on the roof
+        put_point(ch, co, v, walls, x - 0.4 + (k % 2) * 0.8, 2.05 + bob,
+                  c0 + 0.8 + k * 1.3, "*" if (m >> k) & 1 else "%", GRASS)
+    put_point(ch, co, v, walls, x + 0.5, 2.2 + bob, c1 - 0.3, "|", CONCRETE)
+    for k in range(4):                          # smoke off the stovepipe
+        if _mix(k, int(now * 2.0), m) % 3:
+            put_point(ch, co, v, walls, x + 0.5 + 0.25 * k, 2.7 + k * 0.6 + bob,
+                      c1 - 0.3 - 0.2 * k, "." if k else ":", SMOKE)
+
+
+def draw_canal_lamps(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
+    """Down each quay, by the water: an iron lamp post every CANAL_LAMP, its
+    light on the canal, and a tree between every few."""
+    for side, x in ((0, xa - 1.1), (1, xb + 1.1)):
+        z = za + (CANAL_LAMP * 0.5 if side else 2.0)
+        while z < zb - 1.0:
+            if abs(z - v.z) < CANAL_SEEN and not _is_road(int(z // CELL), ZP, 137):
+                for h in (0.7, 1.5, 2.3, 3.1):
+                    put_point(ch, co, v, walls, x, h, z, "|", ROU_BLACK)
+                put_point(ch, co, v, walls, x, 4.0, z, "^", ROU_BLACK)
+                put_lit(ch, co, v, walls, x, 3.6, z, "o", BULB, max(wet, 0.4), now)
+            z += CANAL_LAMP
+        z = za + CANAL_TREE * 0.5 + side * 3.0
+        while z < zb - 2.0:
+            m = _mix(i0, int(z), 7309 + side)
+            if (abs(z - v.z) < CANAL_SEEN * 0.8 and m % 4
+                    and not _is_road(int(z // CELL), ZP, 137)):
+                tx = x + (0.6 if side else -0.6)
+                for h in (0.6, 1.4, 2.2, 3.0):
+                    put_point(ch, co, v, walls, tx, h, z, "|", BARK)
+                for n in range(14):
+                    q = _mix(n, m, 7311)
+                    put_point(ch, co, v, walls, tx + (q % 21 - 10) / 6.0,
+                              4.0 + (q >> 5) % 30 / 10.0,
+                              z + ((q >> 10) % 21 - 10) / 6.0,
+                              "%&@"[(q >> 15) % 3], GRASS if q & 1 else BARK)
+            z += CANAL_TREE
+
+
+def _canal_spot(x, z):
+    """On a quay of the nearest canal quarter, by the water, looking down the
+    canal to the river - the houseboats along it, the bridges over it, the
+    lamps on the water."""
+    i0 = int(x / CELL + BIG) - BIG
+    best = None
+    for k in range(i0 // CANAL_GAP - 3, i0 // CANAL_GAP + 4):
+        home = canal_home(k * CANAL_GAP + CANAL_GAP // 2)
+        if home is None:
+            continue
+        for xa, xb, za, zb, _ in canals_about(home[0] * CELL, z, 200.0):
+            px = xa - 2.4
+            for back in range(6, 22):
+                pz = zb - back * CELL * 0.5 - 40.0
+                if can_stand(px, pz) and not water_at(int(px // CELL), int(pz // CELL)):
+                    d = (px - x) ** 2 + (pz - z) ** 2
+                    if d >= CHEAT_SKIP ** 2 and (best is None or d < best[0]):
+                        best = (d, px, pz)
+                    break
+    return None if best is None else (best[1], best[2], 0.0)
 
 
 PARK_ODDS = 26         # one city block in this many is a car park
@@ -3230,7 +3546,8 @@ def water_at(i, j):
         kind = coast_kind(i, j)
         if kind is not None:
             return kind in ("sea", "mouth", "bridge", "pier", "jetty", "pad", "quay")
-    return river_at(i, j) or moat_at(i, j) or lake_at(i, j) or strip_lake(i, j)
+    return (river_at(i, j) or moat_at(i, j) or lake_at(i, j) or strip_lake(i, j)
+            or canal_at(i, j))
 
 
 FOUNTAIN_PERIOD = 150.0  # a show every this many seconds
@@ -3401,6 +3718,10 @@ def road_at(i, j):
             hit = False
         elif quad_at(i, j) or (university_at(i, j) and campus_solid(i, j)):
             hit = False              # the streets stop at the quad and its buildings
+        elif canal_at(i, j):
+            hit = canal_bridge_at(i, j)     # water, but where a street goes over
+        elif canal_quay_at(i, j):
+            hit = True               # the quay: the houses along it are a street's
         else:
             hit = _is_road(i, XP, 91) or _is_road(j, ZP, 137)
         _road_at_cache[key] = hit
@@ -3501,6 +3822,8 @@ def is_open(i, j):
             hit = coast_kind(i, j) not in ("hall", "control")
         elif water_at(i, j):
             hit = True          # you can see across it; standing is elsewhere
+        elif canal_quay_at(i, j):
+            hit = True          # the quay along a canal
         elif landmark_at(i, j) is not None:
             hit = False         # the landmark: solid, a whole block of it
         elif stadium_at(i, j) is not None:
@@ -3524,7 +3847,7 @@ def is_open(i, j):
             # have to turn round, which is what being lost in a wood is.
             hit = (trail_at(i, j) or hollow_at(i, j)
                    or _mix(i, j, 89) % 100 < WOODS_OPEN)
-        elif DISTRICTS[district_at(i, j)]["park"]:
+        elif DISTRICTS[district_at(i, j)]["park"] and not canal_quarter(i, j):
             # Roads still cross a park; everything else is grass, but for the
             # clumps of trees - which are solid, so the renderer and the
             # collision both already know what to do with them. The wood
@@ -12755,6 +13078,14 @@ def draw_wall_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi,
     roof = int(round(v.horizon - (b["height"] - v.eye) * scale))
     awning = int(round(v.horizon - (FLOOR_H - v.eye) * scale))
     foot = int(round(v.horizon + v.eye * scale))
+    gable = d.get("gable")
+    if gable:
+        # A canal house: its height is the top of its gable, and along its
+        # front the roofline comes down from there to its sides - stepped,
+        # bell or plain. Above the line is the sky, as it would be.
+        top_h = b["height"] - CANAL_GABLE if edge else gable_top(b, u)
+        roof = int(round(v.horizon - (top_h - v.eye) * scale))
+        r_lo = max(r_lo, roof)
 
     if edge:
         # A building corner. Solid, so it reads as a hard edge and nothing
@@ -12767,8 +13098,20 @@ def draw_wall_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi,
         return roof, awning, foot, None, ()
 
     prev_roof, prev_awn, prev_foot, prev_k, prev_bands = cont
-    facade_line(ch, co, sx, roof, prev_roof, r_lo, r_hi, d["roof"],
+    roof_g = d["roof"]
+    if gable:
+        roof_g = ("_" if prev_roof is None or prev_roof == roof
+                  else "|" if abs(prev_roof - roof) > 1
+                  else "/" if roof < prev_roof else "\\")
+    facade_line(ch, co, sx, roof, prev_roof, r_lo - (1 if gable else 0), r_hi, roof_g,
                 roof_colour(b, dist, v.flash, v.cover))
+    if gable and abs(u - CELL * 0.5) < 0.3:
+        # The round window up in the gable, lit in about half of them.
+        ay = int(round(v.horizon - (b["height"] - CANAL_GABLE * 0.55 - v.eye) * scale))
+        if r_lo <= ay <= r_hi:
+            ch[ay][sx] = "o"
+            co[ay][sx] = (wall_colour(b, dist, lit, v.flash) if b["seed"] & 4
+                          else trim)
     if lit:                       # an alley has no shopfronts to put one over
         facade_line(ch, co, sx, awning, prev_awn, r_lo, r_hi, "-", trim)
 
@@ -29218,6 +29561,7 @@ def render_street(v, now):
             draw_party(ch, co, v, walls, lm_, now, wet)
     for st_ in near_stadiums(v.x, v.z, STADIUM_GLOW if v.game else 300.0):
         draw_stadium_lights(ch, co, v, walls, st_, now, wet)
+    draw_canal_things(ch, co, v, walls, now, wet)
     for t_ in near_towers(v, 150.0 if v.eye < 10.0 else ROOF_REACH):
         if v.roof is None or t_["i"] != v.roof["i"] or t_["j"] != v.roof["j"]:
             draw_tower_beacon(ch, co, v, walls, t_, now, wet)
@@ -34742,7 +35086,7 @@ CHEAT_HIDDEN = [
     ("(", "fountain show", "fountain"), ('"', "the library", "library"),
     (".", "a flight", "flight"), ("z", "the museum", "museum"),
     ("Q", "the aquarium", "aquarium"), ("U", "the stadium", "stadium"),
-    ("R", "a splashdown", "splashdown"),
+    ("R", "a splashdown", "splashdown"), ("C", "the canals", "canals"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -35806,6 +36150,8 @@ def find_place(x, z, kind):
         return find_place(x, z, "flight")
     if kind == "heli":
         return _heli_spot(x, z)
+    if kind == "canals":
+        return _canal_spot(x, z)
     if kind == "splashdown":
         h = recovery_harbour(x, z) if COAST else None
         if h is None:
@@ -37484,7 +37830,7 @@ TAXI_DESTS = [("the casino", "casino"), ("the club", "club"),
               ("the launch pad", "launchpad"), ("the harbour", "harbour"),
               ("the tackle shop", "tackle"), ("the fishing boat", "herring"),
               ("the museum", "museum"), ("the stadium", "stadium"),
-              ("the aquarium", "aquarium")]
+              ("the aquarium", "aquarium"), ("the canals", "canals")]
 DRIVER_SAYS = ["Busy night.", "Where you headed, friend?", "Meter's running.",
                "You see the fireworks over the bay? I saw them once.",
                "I don't go into the woods after dark. Nobody does.",

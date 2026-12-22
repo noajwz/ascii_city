@@ -645,6 +645,17 @@ def cases(run, report):
         print("    not at the pier, or nothing came up")
         do_ok = False
     ok &= do_ok
+    # The canals: ctrl-a C stands you on a quay; the top bar says where, and
+    # walking along the quay and turning to the water is ordinary walking.
+    cn_st, cn_out = run([(F1, .5), (b"\x01C", 2.0)] + [(b"w", .3)] * 5
+                        + [(b"d", .3)] * 3 + [(b"", 1.5)], cols=160, rows=45)
+    cn_plain = ANSI.sub(b"", cn_out).decode("utf-8", "replace")
+    cn_ok = report("the canals: on a quay, walking along it", cn_st, cn_out)
+    if cn_ok and cn_out and not ("the canals" in cn_plain
+                                 and "-> the canals" in cn_plain):
+        print("    not at the canals")
+        cn_ok = False
+    ok &= cn_ok
     # Splashdown: ctrl-a R puts you in the sea off a harbour, as a flight home
     # does; the Cap'n on the radio, the porthole and back, and x twice to be
     # towed straight in, onto the quay.

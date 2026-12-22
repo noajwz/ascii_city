@@ -167,3 +167,6 @@ none left - and it needs none: `t` works on any street, so the way in is two key
 
 `cab_robot()` in the checks drives six shifts of three fares on the keys alone, following the
 satnav (`route_point()`), all delivered and paid. If you change the handling and it cannot, neither can anyone.
+
+"The canals" (2026-12-22) is a destination too: a quay of the nearest canal quarter, looking down
+the canal to the river. See The canal quarter.

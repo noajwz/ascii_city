@@ -29,3 +29,6 @@ The cheat menu reaches water differently from everywhere else: **not a ring sear
 river, at a known place, so walking outward looking for it fails from anywhere more than a couple of
 hundred cells away in j — which is most of an infinite city. `_water_spot()` goes straight to the
 channel at your x and works along it.
+
+The canals are water too (`canal_at()` in `water_at()`), on the far bank, running into the river;
+a canal's avenue never gets a river crossing. See The canal quarter.

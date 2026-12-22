@@ -2449,8 +2449,9 @@ for n, d in enumerate(ac.DISTRICTS):
     for i in range(-400, 400, 3):
         for j in range(-400, 400, 3):
             if (ac.district_at(i, j) != n or ac.is_open(i, j) or ac.woods_at(i, j)
-                    or any(ac.zone_depth(k_, i, j) > 0 for k_ in ac.ZONES)):
-                continue                # the woods and the zones are placed
+                    or any(ac.zone_depth(k_, i, j) > 0 for k_ in ac.ZONES)
+                    or ac.canal_quarter(i, j)):
+                continue                # the woods, zones and canals are placed
             b = ac.lot(i, j)
             # A club is a squat bunker and a casino a low slab whatever part
             # of town they are in, and the diner a low box with a cup on it;
@@ -7111,6 +7112,111 @@ check("on a big window the speed and height go up in block letters, and z takes 
 check("the HUD fits 80 columns with the money in front of it",
       len(" $1000 " + ac.HELI_HUD % "down") <= 80
       and len(ac.HELI_ROOF_HUD % (30, "clear", "north")) > 40)
+
+# --- the canal quarter ------------------------------------------------------------
+# On the far bank, one a stretch of river: every other avenue a canal down into
+# the river, quays along both sides, a humpback bridge at every cross street,
+# houseboats, lamps, trees, and tall narrow houses with gables.
+homes_ = [ac.canal_home(k_ * ac.CANAL_GAP + ac.CANAL_GAP // 2) for k_ in range(-20, 20)]
+homes_ = [h_ for h_ in homes_ if h_ is not None]
+check("canal quarters along the river: most stretches have one, none by the headland",
+      len(homes_) >= 24 and all(
+          ac.grand_avenue(h_[0]) is None
+          or abs(h_[0] - ac.grand_avenue(h_[0])[0] - ac.grand_avenue(h_[0])[1] // 2)
+          >= ac.CANAL_HEAD for h_ in homes_)
+      and all(not ac.headland_at(i_, j_) and not ac.moat_at(i_, j_)
+              for h_ in homes_[:8] for i_ in range(h_[0] - ac.CANAL_HALF,
+                                                    h_[0] + ac.CANAL_HALF + 1, 3)
+              for j_ in range(ac.far_shore(i_) - ac.CANAL_DEEP,
+                              ac.far_shore(i_) + 1, 3)),
+      "%d of 40" % len(homes_))
+csp_ = ac.find_place(x0, z0, "canals")
+cq_ = ac.canals_about(csp_[0], csp_[1], 220.0)
+ci_ = int(csp_[0] // ac.CELL)
+spans_ = sorted({ac.canal_span(i_) for i_ in range(ci_ - 30, ci_ + 30)} - {None})
+streets_ = [i_ for i_ in range(ci_ - 15, ci_ + 15) if ac.road_span(i_, ac.XP, 91)
+            and ac.canal_span(i_) is None
+            and ac.canal_quarter(i_, ac.far_shore(i_) - 5)]
+check("in it every other avenue is a canal and the ones between stay streets",
+      len(spans_) >= 2 and streets_
+      and all(ac.road_at(i_, ac.far_shore(i_) - 5) and ac.dry_at(
+          (i_ + 0.5) * ac.CELL, (ac.far_shore(i_) - 4.5) * ac.CELL) for i_ in streets_))
+xa_, xb_, za_, zb_, i0_ = min(cq_, key=lambda c_: abs((c_[0] + c_[1]) / 2 - csp_[0]))
+mi_ = int((xa_ + xb_) / 2 // ac.CELL)
+top_j_ = int(zb_ // ac.CELL) - 1
+check("a canal is water from the back of the quarter down into the river",
+      all(ac.water_at(mi_, j_) for j_ in range(int(za_ // ac.CELL), top_j_ + 1))
+      and ac.river_at(mi_, top_j_ + 1)
+      and any(not ac.dry_at((mi_ + 0.5) * ac.CELL, (j_ + 0.5) * ac.CELL)
+              for j_ in range(top_j_ - 8, top_j_ + 1)))
+qw_ = [(int(xa_ // ac.CELL) - 1, j_) for j_ in range(int(za_ // ac.CELL), top_j_ + 1)]
+qe_ = [(int(xb_ // ac.CELL), j_) for j_ in range(int(za_ // ac.CELL), top_j_ + 1)]
+check("with a quay down each side you can walk, and the houses face it as a street",
+      all(ac.dry_at((i_ + 0.5) * ac.CELL, (j_ + 0.5) * ac.CELL) for i_, j_ in qw_ + qe_)
+      and all(ac.road_at(i_, j_) for i_, j_ in qw_ + qe_)
+      and ac.district(*qw_[3])["name"] == "the canals")
+br_ = [j_ for j_ in range(int(za_ // ac.CELL), top_j_ + 1)
+       if ac._is_road(j_, ac.ZP, 137)]
+check("a bridge at every cross street over it: dry, a street, and the canal under it",
+      br_ and all(ac.dry_at((mi_ + 0.5) * ac.CELL, (j_ + 0.5) * ac.CELL)
+                  and ac.road_at(mi_, j_) and ac.water_at(mi_, j_) for j_ in br_)
+      and not any(ac.road_at(mi_, j_) for j_ in range(int(za_ // ac.CELL), top_j_ + 1)
+                  if j_ not in br_))
+path_ = None
+for p_ in ac.tour_search(qw_[len(qw_) // 2], qe_[len(qe_) // 2]):
+    if p_ is not None:
+        path_ = p_
+check("and the way from one quay to the other goes over a bridge, not the water",
+      path_ and all(ac.dry_at((i_ + 0.5) * ac.CELL, (j_ + 0.5) * ac.CELL)
+                    for i_, j_ in path_)
+      and any(ac._is_road(j_, ac.ZP, 137) and ac.water_at(i_, j_) for i_, j_ in path_),
+      "%d cells" % len(path_ or []))
+wet_cars_ = 0
+for n_ in range(60):
+    cv_ = ac.View(csp_[0], csp_[1] + n_ * 2.0, 0.0, 160, 45)
+    for c_ in ac.near_cars(cv_, 400.0 + n_ * 0.7):
+        cx_, cz_ = c_[1], c_[2]                 # (distance squared, x, z, ...)
+        wet_cars_ += not ac.dry_at(cx_, cz_)
+check("no car drives into a canal", wet_cars_ == 0, str(wet_cars_))
+riv_ = [i_ for i_ in range(ci_ - 120, ci_ + 120)
+        if ac.bridge_at(i_, int(sum(ac.river_span(i_)) / 2))]
+check("and the river still has its bridges by the quarter, none landing in a canal",
+      riv_ and all(ac.canal_span(i_) is None for i_ in riv_))
+hb_ = ac.lot(*qw_[3])
+house_ = next(ac.lot(qw_[3][0] - 1, j_) for j_ in range(qw_[3][1], top_j_)
+              if not ac.is_open(qw_[3][0] - 1, j_))
+tops_ = [ac.gable_top(house_, u_ * ac.CELL / 10.0) for u_ in range(11)]
+check("the houses are tall and narrow, with gables: highest in the middle of the front",
+      ac.CANALS["lo"] <= house_["height"] <= ac.CANALS["hi"]
+      and abs(max(tops_) - house_["height"]) < 1e-6
+      and abs(tops_[0] - (house_["height"] - ac.CANAL_GABLE)) < 1e-6
+      and tops_[5] == max(tops_) and house_["district"]["gable"])
+drawn_ = {"boat": 0, "bridge": 0, "lamp": 0}
+real_b_, real_r_ = ac.draw_houseboat, ac.draw_canal_bridges
+real_l_ = ac.draw_canal_lamps
+ac.draw_houseboat = lambda *a_: drawn_.__setitem__("boat", drawn_["boat"] + 1) \
+    or real_b_(*a_)
+ac.draw_canal_bridges = lambda *a_: drawn_.__setitem__("bridge", drawn_["bridge"] + 1) \
+    or real_r_(*a_)
+ac.draw_canal_lamps = lambda *a_: drawn_.__setitem__("lamp", drawn_["lamp"] + 1) \
+    or real_l_(*a_)
+cg_, cc_, _ = ac.render_street(ac.View(*csp_, 160, 45), 400.0)
+ac.draw_houseboat, ac.draw_canal_bridges = real_b_, real_r_
+ac.draw_canal_lamps = real_l_
+ctxt_ = "\n".join("".join(r_) for r_ in cg_)
+check("from the quay: houseboats, the bridges, the lamps, gables against the sky",
+      drawn_["boat"] >= 3 and drawn_["bridge"] >= 1 and drawn_["lamp"] >= 1
+      and ("/" in ctxt_[:160 * 15] and "\\" in ctxt_[:160 * 15]), str(drawn_))
+ac._cache.clear()
+ac._open_cache.clear()
+ac._lots.clear()
+cg2_ = ac.render_street(ac.View(*csp_, 160, 45), 400.0)[0]
+check("and it is the same picture again with every cache cleared", cg2_ == cg_)
+check("the taxi goes to the canals, and puts you on a quay looking down one",
+      ("the canals", "canals") in ac.TAXI_DESTS and ac.can_stand(*csp_[:2])
+      and ac.water_at(int((csp_[0] + 3.0) // ac.CELL), int(csp_[1] // ac.CELL))
+      and ac.district(int(csp_[0] // ac.CELL), int(csp_[1] // ac.CELL))["name"]
+      == "the canals")
 
 # --- what hides behind a building, up high ------------------------------------------
 # A low building near you, rows 20 to 29, and a tall one behind it showing over
