@@ -6259,7 +6259,11 @@ def draw_airport_column(ch, co, v, sx, dist, b, face, u, r_lo, r_hi, edge,
     frac = u / BAY_W - int(u / BAY_W)
     for y in range(max(r_lo, roof + 1), min(r_hi, foot - 1) + 1):
         h = v.eye + (v.horizon - y) / scale
-        if part == "tower":
+        if part == "tower" and face == 1 and abs(u - CELL * 0.5) < 1.0 and h < 2.8:
+            side_ = abs(u - CELL * 0.5) > 0.7 or h > 2.5
+            ch[y][sx] = "|" if side_ else ("#" if (y + sx) % 2 else ":")
+            co[y][sx] = CURB if side_ else BULB          # the door up to the cab
+        elif part == "tower":
             if h > b["height"] - 4.0:
                 ch[y][sx], co[y][sx] = ("#" if h < b["height"] - 0.6 else "="), glass
             elif int(h) % 6 == 0:
@@ -8627,6 +8631,646 @@ def draw_atc_tower(ch, co, v, walls, home, now, wet):
     put_point(ch, co, v, walls, bx, top, bz, "o", CONCRETE)
     if int(now * 1.3) % 2:
         put_point(ch, co, v, walls, bx, top + 1.0, bz, ".", ROU_RED)
+
+
+# --- in the control tower: working the traffic --------------------------------
+# Asked for on 2026-12-22: "an air traffic control minigame when walking in the
+# ATC tower". The door at the foot of every airport's tower takes you up to the
+# cab, and the scope is that airport's: its two runways, the one in use by the
+# night's wind, the radar going round with the one on the roof. Planes come in
+# at the fixes round the edge and wait at the runway's end to go; pick one with
+# its number and give it headings, heights, the approach and the take-off. A
+# landing or a handoff pays; two too close is a fine, three near misses and the
+# supervisor takes the scope off you. A game's sky: faster than life.
+ATC_RANGE = 24.0        # nm, the scope's edge
+ATC_NM = 260.0          # world units a nm, for the runways: the long one is two
+ATC_FAST = 0.21         # nm a second, en route
+ATC_SLOW = 0.13         # and on the approach
+ATC_TURN = 6.0          # degrees a second
+ATC_CLIMB = 120.0       # feet a second
+ATC_CEILING = 12000         # the highest you can give
+ATC_LOW = 2000          # and the lowest, off the approach
+ATC_SEP = 3.0           # nm apart, or
+ATC_SEP_UP = 1000       # feet apart: closer than both is a conflict
+ATC_MISS = (1.0, 500)   # and this close a near miss
+ATC_GLIDE = 318.0       # feet a nm down the approach: three degrees
+ATC_CATCH = 15.0        # nm out, the furthest the approach can be given
+ATC_CONE = 20.0         # degrees either side of the centre line, from the runway
+ATC_ROLL = 7.0          # seconds down the runway on the take-off roll
+ATC_HANDOFF = 5000      # feet, the least a departure leaves at
+ATC_FIX_ARC = 25.0      # degrees either side of its fix it may leave by
+ATC_MOST = 9            # planes at once: the keys 1 to 9
+ATC_EVERY = 30.0        # seconds between new ones at the start of a shift
+ATC_BUSIEST = 14.0      # and the least it comes down to, a minute in a time
+ATC_MISSES = 3          # near misses to the end of the shift
+ATC_PAY = {"land": 20, "off": 15}
+ATC_FINE = {"conflict": 10, "miss": 50, "lost": 15, "around": 5}
+ATC_FIXES = (("NEONS", 15.0), ("DOCKS", 75.0), ("TIDES", 135.0), ("LAMPS", 200.0),
+             ("OWLET", 255.0), ("STRIP", 315.0))
+ATC_LINES = (("AC", "Ascii"), ("NX", "Nightair"), ("LB", "Lantern"),
+             ("TD", "Tidewater"), ("OW", "Owl"), ("HB", "Harbour"), ("MR", "Midnight"))
+ATC_HUD = " %s - 1-9, a d turn, w s height, l land, t take off, h hold, x out "
+
+
+def atc_door(home):
+    """Where you stand to walk into the control tower: the door at its foot,
+    on the side facing the runway."""
+    ci, cj = home
+    x, _, z = face_point(ci - 19, cj + 38, 1, CELL * 0.5, 1.4, 0.0)
+    return x, z
+
+
+def atc_exit(home):
+    """Out of the door and a few steps clear of it, facing the runway."""
+    x, z = atc_door(home)
+    for out in (3.5, 3.0, 4.5, 2.5):
+        if can_stand(x + out, z):
+            return x + out, z, math.pi / 2
+    return x + 3.5, z, math.pi / 2
+
+
+def atc_ends(home, now):
+    """The runway ends in use tonight, one a runway, landing and taking off
+    into the wind - in nm from the middle of the scope: (name, course in
+    degrees, threshold x, y, runway index)."""
+    wx, wz = air_wind(now)
+    cx, cz = atc_centre(home)
+    out = []
+    for rw in (0, 1):
+        ends = [e for e in approaches(home) if e["rw"] == rw]
+        # Into the wind: the end whose heading is most against where it blows.
+        e = min(ends, key=lambda e_: (math.sin(e_["course"]) * wx
+                                      + math.cos(e_["course"]) * wz, e_["name"]))
+        tx, tz = e["thr"]
+        out.append((e["name"], math.degrees(e["course"]) % 360.0,
+                    (tx - cx) / ATC_NM, (tz - cz) / ATC_NM, rw))
+    return out
+
+
+def atc_centre(home):
+    """The middle of the scope, in the world: between the two runways."""
+    ci, cj = home
+    return (ci + RUNWAY_DI) * CELL, (cj + RUNWAY2_DJ * 0.5) * CELL
+
+
+def _hdg_diff(a, b):
+    """b - a, the short way round, in degrees: -180 to 180."""
+    return (b - a + 180.0) % 360.0 - 180.0
+
+
+class Atc:
+    """A shift in the tower: the traffic, what you have told it, and the
+    count. A function of the keys and the clock, and of a seed for who comes."""
+
+    def __init__(self, home, now, seed=None):
+        self.home = tuple(home)
+        self.t0 = self.clock = now
+        self.rng = random.Random(int(now * 1000.0) if seed is None else seed)
+        self.planes = []
+        self.sel = None
+        self.log = []                   # (time, line) of the radio, newest last
+        self.count = {"land": 0, "off": 0, "conflict": 0, "miss": 0, "lost": 0,
+                      "around": 0}
+        self.pay = self.fine = 0        # for main() to hand to the wallet
+        self.earned = 0
+        self.pairs = {}                 # (a, b): "conflict" or "miss", while it lasts
+        self.over = None                # the time the supervisor took over
+        self.sweep = self._sweep(now)
+        self.ends = atc_ends(self.home, now)     # for the shift, as a tower does
+        self.next_at = now + 6.0
+        self.say("tower", "evening. you have the scope - %s, %s, runways %s." % (
+            tower_name(self.home), wind_words(*air_wind(now)),
+            " and ".join(e[0] for e in self.ends)))
+        self.spawn(now, "arr")
+        self.spawn(now, "arr")
+        self.spawn(now, "dep")
+
+    # --- the traffic ----------------------------------------------------------
+    def _sweep(self, now):
+        return (now / RADAR_TURN * 360.0) % 360.0
+
+    def free_slot(self):
+        used = {p["n"] for p in self.planes}
+        for n in range(1, ATC_MOST + 1):
+            if n not in used:
+                return n
+        return None
+
+    def spawn(self, now, kind=None):
+        """A new one: an arrival in at a fix, high, or a departure at the hold
+        of a runway in use."""
+        n = self.free_slot()
+        if n is None:
+            return None
+        r = self.rng
+        if kind is None:
+            holding = sum(1 for p in self.planes if p["state"] == "hold")
+            kind = "arr" if holding >= 3 or r.random() < 0.6 else "dep"
+        code, tel = ATC_LINES[r.randrange(len(ATC_LINES))]
+        num = r.randrange(101, 990)
+        while any(p["cs"] == "%s%d" % (code, num) for p in self.planes):
+            num += 7
+        fix = r.randrange(len(ATC_FIXES))
+        p = {"n": n, "cs": "%s%d" % (code, num), "tel": "%s %d" % (tel, num),
+             "kind": kind, "fix": fix, "trail": [], "born": now, "rw": None,
+             "dot": None, "roll": 0.0}
+        if kind == "arr":
+            # No two in at the same fix at the same height.
+            b = math.radians(ATC_FIXES[fix][1] + r.uniform(-6.0, 6.0))
+            d = ATC_RANGE - 1.5
+            alt = 1000 * r.randrange(7, 12)
+            while any(q["kind"] == "arr" and q["fix"] == fix
+                      and abs(q["alt"] - alt) < 1000 for q in self.planes):
+                alt += 1000
+            if alt > ATC_CEILING:
+                return None
+            hdg = (math.degrees(b) + 180.0 + r.uniform(-15.0, 15.0)) % 360.0
+            p.update(x=math.sin(b) * d, y=math.cos(b) * d, hdg=hdg, want=hdg,
+                     alt=float(alt), want_alt=alt, spd=ATC_FAST, state="air")
+            p["dot"] = (p["x"], p["y"])
+            self.say(p["tel"], "%s, with you at %d over %s, inbound." % (
+                tower_name(self.home), alt, ATC_FIXES[fix][0]))
+        else:
+            ends = self.ends
+            e = ends[r.randrange(len(ends))]
+            # Not a fix straight back over the field: one out ahead or to a side.
+            if any(p_["state"] == "hold" and p_["rw"] == e[4] for p_ in self.planes):
+                e = ends[1 - ends.index(e)] if len(ends) > 1 else e
+            p.update(x=e[2], y=e[3], hdg=e[1], want=e[1], alt=0.0,
+                     want_alt=3000, spd=0.0, state="hold", rw=e[4], end=e,
+                     ask=1000 * r.randrange(6, 11))
+            self.say(p["tel"], "holding short runway %s, ready, for %s." % (
+                e[0], ATC_FIXES[fix][0]))
+        self.planes.append(p)
+        if self.sel is None:
+            self.sel = n
+        return p
+
+    def by_n(self, n):
+        for p in self.planes:
+            if p["n"] == n:
+                return p
+        return None
+
+    def say(self, who, line):
+        self.log.append((self.clock, who, line))
+        del self.log[:-12]
+
+    # --- what you tell them ---------------------------------------------------
+    def key(self, key, now):
+        """A key in the tower; "out" to leave."""
+        if key in (27, ord("x"), ord("X")):
+            return "out"
+        if self.over is not None:
+            return None
+        if ord("1") <= key <= ord("9"):
+            if self.by_n(key - ord("0")) is not None:
+                self.sel = key - ord("0")
+            return None
+        if key == 9:                    # tab: the next one
+            ns = sorted(p["n"] for p in self.planes)
+            if ns:
+                later = [n for n in ns if self.sel is None or n > self.sel]
+                self.sel = (later or ns)[0]
+            return None
+        p = self.by_n(self.sel) if self.sel is not None else None
+        if p is None:
+            return None
+        if key in (curses.KEY_LEFT, ord("a"), ord("A"), curses.KEY_RIGHT,
+                   ord("d"), ord("D")):
+            right = key in (curses.KEY_RIGHT, ord("d"), ord("D"))
+            self.turn(p, 10.0 if right else -10.0)
+        elif key in (curses.KEY_UP, ord("w"), ord("W"), curses.KEY_DOWN,
+                     ord("s"), ord("S")):
+            up = key in (curses.KEY_UP, ord("w"), ord("W"))
+            self.height(p, 1000 if up else -1000)
+        elif key in (ord("l"), ord("L")):
+            self.clear_land(p)
+        elif key in (ord("t"), ord("T")):
+            self.clear_off(p, now)
+        elif key in (ord("h"), ord("H")):
+            self.hold(p)
+        return None
+
+    def turn(self, p, by):
+        if p["state"] in ("hold", "roll"):
+            return
+        if p["state"] == "orbit":
+            p["state"] = "air"
+            base = p["hdg"]
+        elif p["state"] == "app":
+            p["state"] = "air"
+            self.say("you", "%s, cancel approach." % p["tel"])
+            base = p["want"]
+        else:
+            base = p["want"]
+        p["want"] = round((base + by) % 360.0 / 10.0) * 10.0 % 360.0
+        way = "right" if _hdg_diff(p["hdg"], p["want"]) > 0 else "left"
+        hdg = int(p["want"]) or 360
+        self.say("you", "%s, turn %s heading %03d." % (p["tel"], way, hdg))
+
+    def height(self, p, by):
+        if p["state"] in ("hold", "app"):
+            return
+        p["want_alt"] = max(ATC_LOW, min(ATC_CEILING, p["want_alt"] + by))
+        word = "climb" if p["want_alt"] > p["alt"] + 50 else "descend"
+        if abs(p["want_alt"] - p["alt"]) <= 50:
+            word = "maintain"
+        self.say("you", "%s, %s and maintain %d." % (p["tel"], word, p["want_alt"]))
+
+    def hold(self, p):
+        if p["state"] not in ("air", "app"):
+            return
+        p["state"] = "orbit"
+        self.say("you", "%s, hold as published, right turns." % p["tel"])
+
+    def approach_fit(self, p):
+        """The runway it could be given the approach to, or why not: (end,
+        None) or (None, the reason)."""
+        why = "not lined up for a runway"
+        for e in self.ends:
+            name, crs, tx, ty, _ = e
+            c = math.radians(crs)
+            dx, dy = p["x"] - tx, p["y"] - ty
+            along = -(dx * math.sin(c) + dy * math.cos(c))      # out from the end
+            side = dx * math.cos(c) - dy * math.sin(c)
+            if not 1.0 < along <= ATC_CATCH:
+                why = "too far out for the approach" if along > ATC_CATCH else why
+                continue
+            if abs(side) > along * math.tan(math.radians(ATC_CONE)) + 0.5:
+                continue
+            if abs(_hdg_diff(p["hdg"], crs)) > 50.0:
+                continue
+            if p["alt"] > along * ATC_GLIDE + 1500.0:
+                why = "too high for runway %s" % name
+                continue
+            return e, None
+        return None, why
+
+    def clear_land(self, p):
+        if p["kind"] != "arr" or p["state"] not in ("air", "orbit"):
+            return
+        e, why = self.approach_fit(p)
+        if e is None:
+            self.say("you", "%s, cleared approach." % p["tel"])
+            self.say(p["tel"], "unable, %s." % why)
+            return
+        p["state"], p["end"], p["rw"] = "app", e, e[4]
+        self.say("you", "%s, cleared ILS runway %s." % (p["tel"], e[0]))
+        self.say(p["tel"], "cleared ILS %s, %s." % (e[0], p["tel"]))
+
+    def clear_off(self, p, now):
+        if p["state"] != "hold":
+            return
+        e = p["end"]
+        self.say("you", "%s, %s, runway %s, cleared for take-off." % (
+            p["tel"], wind_words(*air_wind(now)), e[0]))
+        p["state"], p["roll"] = "roll", 0.0
+        # Anyone on short final for that runway has to go round.
+        for q in self.planes:
+            if q["state"] == "app" and q["rw"] == e[4] and self.along(q) < 4.0:
+                self.go_around(q, "traffic departing")
+
+    def along(self, p):
+        e = p["end"]
+        c = math.radians(e[1])
+        return -((p["x"] - e[2]) * math.sin(c) + (p["y"] - e[3]) * math.cos(c))
+
+    def go_around(self, p, why):
+        p["state"], p["want_alt"], p["want"] = "air", 3000, p["end"][1]
+        self.say(p["tel"], "going around, %s." % why)
+        self.count["around"] += 1
+        self.charge("around")
+
+    def charge(self, what):
+        self.fine += ATC_FINE[what]
+        self.earned -= ATC_FINE[what]
+
+    def earn(self, what):
+        self.pay += ATC_PAY[what]
+        self.earned += ATC_PAY[what]
+        self.count[what] += 1
+
+    # --- the clock ------------------------------------------------------------
+    def step(self, now):
+        dt = now - self.clock
+        if dt <= 0.0:
+            return None
+        while dt > 1e-6:
+            d = min(dt, 0.2)
+            self.clock += d
+            dt -= d
+            self._tick(d, self.clock)
+        self._paint(now)
+        return None
+
+    def _tick(self, dt, now):
+        if self.over is None:
+            if now >= self.next_at:
+                self.spawn(now)
+                mins = (now - self.t0) / 60.0
+                self.next_at = now + max(ATC_BUSIEST, ATC_EVERY - mins * 2.0) * (
+                    self.rng.uniform(0.7, 1.3))
+        for p in list(self.planes):
+            self._fly(p, dt, now)
+        self._separation(now)
+
+    def _fly(self, p, dt, now):
+        st = p["state"]
+        if st == "hold":
+            return
+        if st == "roll":
+            p["roll"] += dt
+            p["spd"] = min(ATC_FAST, ATC_FAST * p["roll"] / ATC_ROLL)
+            if p["roll"] > ATC_ROLL * 0.6:
+                p["alt"] = min(p["want_alt"], p["alt"] + ATC_CLIMB * 1.5 * dt)
+            if p["roll"] >= ATC_ROLL:
+                p["state"] = "air"
+                self.say(p["tel"], "airborne, climbing %d." % p["want_alt"])
+        elif st == "app":
+            e = p["end"]
+            c = math.radians(e[1])
+            along = self.along(p)
+            # Onto the centre line ahead, and down it.
+            aim = max(0.0, along - 2.0)
+            ax, ay = e[2] - math.sin(c) * aim, e[3] - math.cos(c) * aim
+            p["want"] = math.degrees(math.atan2(ax - p["x"], ay - p["y"])) % 360.0
+            p["spd"] = max(ATC_SLOW, p["spd"] - 0.02 * dt)
+            glide = max(0.0, along) * ATC_GLIDE
+            p["want_alt"] = int(min(p["want_alt"], glide))
+            if along < 3.0 and p["alt"] > glide + 900.0:
+                self.go_around(p, "too high")
+                return
+            busy = any(q["state"] == "roll" and q["rw"] == e[4] for q in self.planes)
+            if along < 1.2 and busy:
+                self.go_around(p, "the runway is not clear")
+                return
+            if along < 0.2:
+                self.planes.remove(p)
+                self.earn("land")
+                self.say(p["tel"], "down on %s. good night." % e[0])
+                if self.sel == p["n"]:
+                    self.sel = None
+                return
+        if st == "orbit":
+            p["hdg"] = (p["hdg"] + ATC_TURN * 0.6 * dt) % 360.0
+            p["want"] = p["hdg"]
+        else:
+            diff = _hdg_diff(p["hdg"], p["want"])
+            turn = max(-ATC_TURN * dt, min(ATC_TURN * dt, diff))
+            p["hdg"] = (p["hdg"] + turn) % 360.0
+        if st != "roll":
+            want = p["want_alt"] if st != "app" else min(p["want_alt"], p["alt"])
+            rate = ATC_CLIMB * (1.4 if st == "app" else 1.0) * dt
+            p["alt"] += max(-rate, min(rate, want - p["alt"]))
+            if st != "app":
+                p["spd"] += (ATC_FAST - p["spd"]) * min(1.0, dt * 0.5)
+        h = math.radians(p["hdg"])
+        p["x"] += math.sin(h) * p["spd"] * dt
+        p["y"] += math.cos(h) * p["spd"] * dt
+        if math.hypot(p["x"], p["y"]) > ATC_RANGE:
+            self.leave(p)
+
+    def leave(self, p):
+        """Off the edge of the scope: handed on, if it is a departure going
+        out by its fix high enough; lost, otherwise."""
+        self.planes.remove(p)
+        if self.sel == p["n"]:
+            self.sel = None
+        b = math.degrees(math.atan2(p["x"], p["y"])) % 360.0
+        name, fix = ATC_FIXES[p["fix"]]
+        if (p["kind"] == "dep" and abs(_hdg_diff(b, fix)) <= ATC_FIX_ARC
+                and p["alt"] >= ATC_HANDOFF - 50):
+            self.earn("off")
+            self.say("you", "%s, contact center. good night." % p["tel"])
+            return
+        self.count["lost"] += 1
+        self.charge("lost")
+        why = ("not by %s" % name if p["kind"] == "dep"
+               and abs(_hdg_diff(b, fix)) > ATC_FIX_ARC
+               else "too low" if p["kind"] == "dep" else "never landed")
+        self.say("center", "%s left your airspace, %s." % (p["tel"], why))
+
+    def _separation(self, now):
+        up = [p for p in self.planes if p["state"] != "hold" and p["alt"] > 300.0]
+        seen = {}
+        for a in range(len(up)):
+            for b in range(a + 1, len(up)):
+                p, q = up[a], up[b]
+                d = math.hypot(p["x"] - q["x"], p["y"] - q["y"])
+                dz = abs(p["alt"] - q["alt"])
+                if d >= ATC_SEP or dz >= ATC_SEP_UP - 50:
+                    continue
+                key = tuple(sorted((p["cs"], q["cs"])))
+                bad = "miss" if d < ATC_MISS[0] and dz < ATC_MISS[1] else "conflict"
+                seen[key] = bad
+                was = self.pairs.get(key)
+                if was is None:
+                    self.count["conflict"] += 1
+                    self.charge("conflict")
+                    self.say("radar", "conflict alert, %s and %s." % (p["cs"], q["cs"]))
+                if bad == "miss" and was != "miss":
+                    self.count["miss"] += 1
+                    self.charge("miss")
+                    self.say(q["tel"], "we had traffic close, filing a report.")
+                    if self.count["miss"] >= ATC_MISSES and self.over is None:
+                        self.over = now
+                        self.say("supervisor", "that's three. I have the scope.")
+        self.pairs = seen
+
+    def in_conflict(self, p):
+        return any(p["cs"] in k for k in self.pairs)
+
+    def _paint(self, now):
+        """The radar shows where each one was when the sweep last went over
+        it, and the three before that, the way a real one does."""
+        a0, a1 = self.sweep, self._sweep(now)
+        self.sweep = a1
+        swept = (a1 - a0) % 360.0
+        for p in self.planes:
+            if p["state"] == "hold":
+                continue
+            b = math.degrees(math.atan2(p["x"], p["y"])) % 360.0
+            if p["dot"] is None or (b - a0) % 360.0 <= swept or swept > 300.0:
+                if p["dot"] is not None and p["dot"] != (p["x"], p["y"]):
+                    p["trail"] = (p["trail"] + [p["dot"]])[-3:]
+                p["dot"] = (p["x"], p["y"])
+
+    def hint(self):
+        if self.over is not None:
+            return "relieved - x leaves"
+        return tower_name(self.home)
+
+
+def render_atc(atc, width, height, now):
+    """The cab of the tower, the scope: rings, the sweep, the fixes round the
+    edge, the runways and their centre lines out along the approach, and the
+    traffic as its number with its trail and a tag; the strips beside it and
+    the radio under it."""
+    ch = [[" "] * width for _ in range(height)]
+    co = [[0] * width for _ in range(height)]
+    if width < 40 or height < 14:
+        _text(ch, co, height // 2, 1, "~ the tower ~"[:width - 2], GOLD)
+        return ch, co
+    k = big_scale(width, height)
+    lime, green, pine = mus("lime"), mus("green"), mus("pine")
+    dim, grey, gold, red = mus("dim"), mus("grey"), mus("gold"), mus("red")
+    text = HUD
+    panel = min(46 if k > 1 else 34, width // 3)
+    logs = 4
+    top = 2
+    rows = height - top - logs - 2          # the scope's rows; the HUD under all
+    sw = width - panel - 2
+    ry = max(4, (rows - 1) // 2)
+    rx = min(ry * 2, (sw - 2) // 2)
+    ry = min(ry, rx // 2)
+    cx, cy = 1 + sw // 2, top + rows // 2
+    sx, sy = rx / ATC_RANGE, ry / ATC_RANGE
+
+    def at(x, y):
+        return int(round(cx + x * sx)), int(round(cy - y * sy))
+
+    def put(c, r, g, attr):
+        if 0 <= r < height - 1 and 0 <= c < sw + 1:
+            ch[r][c], co[r][c] = g, attr
+
+    # The rings: the edge, and every eight nm in.
+    for ring, glyph, attr in ((ATC_RANGE, ".", green), (16.0, ".", pine),
+                              (8.0, ".", pine)):
+        steps = int(ring * sx * 7) + 24
+        for s_ in range(steps):
+            t = s_ / steps * math.tau
+            c, r = at(math.sin(t) * ring, math.cos(t) * ring)
+            if ring == ATC_RANGE or s_ % 3 == 0:
+                put(c, r, glyph, attr)
+    for b in range(0, 360, 30):                 # the compass round the edge
+        t = math.radians(b)
+        c, r = at(math.sin(t) * (ATC_RANGE + 0.9), math.cos(t) * (ATC_RANGE + 0.9))
+        put(c, r, "+" if b % 90 else "NESW"[b // 90], grey if b % 90 else text)
+    # The sweep, and the glow behind it.
+    a = atc.sweep
+    for back, attr in ((9.0, pine), (4.0, green), (0.0, lime)):
+        t = math.radians(a - back)
+        dc, dr = abs(math.sin(t) * sx), abs(math.cos(t) * sy)
+        g = ("|" if dc < dr * 0.4 else "-" if dr < dc * 0.4
+             else "/" if math.sin(t) * math.cos(t) > 0 else "\\")
+        n = int(ATC_RANGE * max(sx, sy) * 1.5) + 4
+        for s_ in range(2, n):
+            f = s_ / n * (ATC_RANGE - 0.5)
+            c, r = at(math.sin(t) * f, math.cos(t) * f)
+            if back == 0.0:
+                put(c, r, g, attr)
+            elif ch[r][c] == " ":
+                put(c, r, ".", attr)
+    # The fixes.
+    for name, b in ATC_FIXES:
+        t = math.radians(b)
+        c, r = at(math.sin(t) * (ATC_RANGE - 1.0), math.cos(t) * (ATC_RANGE - 1.0))
+        put(c, r, "^", gold)
+        lab = c - len(name) - 1 if c > cx else c + 2
+        _text(ch, co, r, max(0, lab), name, grey)
+    # The runways, and their centre lines out along the approach in use.
+    ccx, ccz = atc_centre(atc.home)
+    for mx, mz, ax, az, half in runways(*atc.home):
+        hx, hy = (mx - ccx) / ATC_NM, (mz - ccz) / ATC_NM
+        hl = half / ATC_NM
+        n = int(hl * max(sx, sy) * 2) + 2
+        for s_ in range(-n, n + 1):
+            f = s_ / n * hl
+            c, r = at(hx + ax * f, hy + az * f)
+            put(c, r, "|" if az else "=", text)
+    for name, crs, tx, ty, _ in atc.ends:
+        t = math.radians(crs)
+        for s_ in range(2, 25):
+            f = s_ * 0.5
+            c, r = at(tx - math.sin(t) * f, ty - math.cos(t) * f)
+            if ch[r][c] == " " or ch[r][c] == ".":
+                put(c, r, "." if s_ % 4 else ":", grey)
+        c, r = at(tx - math.sin(t) * 13.5, ty - math.cos(t) * 13.5)
+        _text(ch, co, r, c - 1, name, grey)
+    # The traffic.
+    flash = int(now * 3.0) % 2
+    for p in atc.planes:
+        if p["state"] == "hold" or p["dot"] is None:
+            continue
+        mine = p["n"] == atc.sel
+        bad = atc.in_conflict(p)
+        attr = red if bad and flash else gold if mine else lime
+        for n_, (x, y) in enumerate(p["trail"]):
+            c, r = at(x, y)
+            put(c, r, ".", green if n_ == len(p["trail"]) - 1 else pine)
+        c, r = at(*p["dot"])
+        put(c, r, str(p["n"]), attr)
+        arrow = ("^" if p["want_alt"] > p["alt"] + 50 else "v"
+                 if p["want_alt"] < p["alt"] - 50 else "")
+        tag = "%s %03d%s" % (p["cs"], int(round(p["alt"] / 100.0)), arrow)
+        tc = c + 2 if c + 2 + len(tag) < sw else c - 1 - len(tag)
+        _text(ch, co, r, max(0, tc), tag[:max(0, sw - tc)],
+              red if bad else gold if mine else green)
+        if p["state"] == "app":
+            _text(ch, co, r + 1, max(0, tc), "ILS " + p["end"][0], pine)
+    # The strips.
+    px = width - panel
+    y = 1
+    if k > 1:
+        _blocks(ch, co, y, px, "TWR", gold, k - 1, k - 1)
+        y += 5 * (k - 1) + 1
+    name = tower_name(atc.home).upper()
+    _text(ch, co, y, px, ("%s  %s" % (name, tower_freq(atc.home)))[:panel - 1], gold)
+    _text(ch, co, y + 1, px, ("%s  rwy %s" % (
+        wind_words(*air_wind(now)), " ".join(e[0] for e in atc.ends)))[:panel - 1],
+        text)
+    y += 3
+    _text(ch, co, y, px, " # CALL   ALT     HDG"[:panel - 1], grey)
+    y += 1
+    for p in sorted(atc.planes, key=lambda p_: p_["n"]):
+        if y > height - logs - 7:
+            break
+        mine = p["n"] == atc.sel
+        bad = atc.in_conflict(p)
+        attr = red if bad else gold if mine else text
+        hdg = int(round(p["hdg"])) % 360 or 360
+        want = int(round(p["want"])) % 360 or 360
+        top_ = "%s%d %-6s %03d>%03d %03d>%03d" % (
+            ">" if mine else " ", p["n"], p["cs"], int(p["alt"] / 100),
+            int(p["want_alt"] / 100), hdg, want)
+        fix = ATC_FIXES[p["fix"]][0]
+        if p["state"] == "hold":
+            low = "holding %s, for %s %d+" % (p["end"][0], fix, ATC_HANDOFF)
+        elif p["state"] == "roll":
+            low = "rolling, runway %s" % p["end"][0]
+        elif p["state"] == "app":
+            low = "on the approach, %s, %.1f nm" % (p["end"][0], atc.along(p))
+        elif p["state"] == "orbit":
+            low = "holding, right turns"
+        elif p["kind"] == "arr":
+            low = "inbound from %s" % fix
+        else:
+            low = "outbound, %s at %d+" % (fix, ATC_HANDOFF)
+        _text(ch, co, y, px, top_[:panel - 1], attr)
+        _text(ch, co, y + 1, px + 3, low[:panel - 4], attr if bad else grey)
+        y += 2
+    c_ = atc.count
+    _text(ch, co, height - logs - 4, px, ("$%+d tonight" % atc.earned)[:panel - 1],
+          gold)
+    _text(ch, co, height - logs - 3, px, ("down %d  on %d  lost %d" % (
+        c_["land"], c_["off"], c_["lost"]))[:panel - 1], text)
+    _text(ch, co, height - logs - 2, px, ("conflicts %d  misses %d/%d" % (
+        c_["conflict"], c_["miss"], ATC_MISSES))[:panel - 1],
+        red if c_["miss"] else grey)
+    # The radio, under the scope.
+    for n_, (_, who, line) in enumerate(atc.log[-logs:]):
+        attr = (gold if who == "you" else red if who in ("radar", "supervisor")
+                else text)
+        s = ("%s: %s" % (who, line))[:width - 3]
+        _text(ch, co, height - logs - 1 + n_, 1, s, attr)
+    if atc.over is not None:
+        msg = "  RELIEVED OF DUTY - x leaves  "
+        r = cy
+        for c in range(max(0, cx - len(msg) // 2), min(sw, cx + len(msg) // 2 + 1)):
+            ch[r][c], co[r][c] = " ", 0
+        _text(ch, co, r, max(0, cx - len(msg) // 2), msg, red)
+    return ch, co
 
 
 def draw_runway_lights(ch, co, v, home, now):
@@ -31184,6 +31828,9 @@ def venue_at(x, z):
         gx, gz = gate_door(ci, cj)
         if (gx - x) ** 2 + (gz - z) ** 2 < CASINO_REACH ** 2:
             return "gate", {"home": zone_home("airport", ci, cj)}
+        tx, tz = atc_door(zone_home("airport", ci, cj))
+        if (tx - x) ** 2 + (tz - z) ** 2 < CASINO_REACH ** 2:
+            return "atc", {"home": zone_home("airport", ci, cj)}
     if zone_depth("university", ci, cj) > -2.0:
         lx, lz = library_door(ci, cj)
         if (lx - x) ** 2 + (lz - z) ** 2 < CASINO_REACH ** 2:
@@ -33114,6 +33761,7 @@ CHEAT_PLACES = [
     ("*", "dragon dance", "festival"),
     ("_", "the deep one", "deepone"),
     ("|", "dutchman", "dutchman"),      # on the fog night's row
+    ("}", "tower", "atc"),              # and on the airport's
 ]
 
 # Off the panel, for the pty checks alone: with ASCII_CITY_TEST set, ctrl-a and
@@ -34245,6 +34893,13 @@ def find_place(x, z, kind):
             return None
         gx, gz = gate_door(int(sp[0] / CELL + BIG) - BIG, int(sp[1] / CELL + BIG) - BIG)
         return gx + 5.0, gz, -math.pi / 2              # facing the doors
+    if kind == "atc":
+        sp = find_place(x, z, "airport")
+        if sp is None:
+            return None
+        tx, tz = atc_door(zone_home("airport", int(sp[0] / CELL + BIG) - BIG,
+                                    int(sp[1] / CELL + BIG) - BIG))
+        return tx + 5.0, tz, -math.pi / 2              # facing the tower's door
     if kind == "library":
         sp = _university_spot(x, z)
         if sp is None:
@@ -34324,6 +34979,22 @@ def fog_row(names):
     return ("#", "a fog night")
 
 
+def airport_row(names):
+    """The airport's row, and the control tower's on it: TRAVEL is full too."""
+    if "atc" in names and "airport" in names:
+        return (names["airport"][0], "airport %s %s" % names["atc"])
+    return names.get("airport", ("", ""))
+
+
+def second_key(row, names):
+    """Where on a shared row its second key goes, as (offset, key), or None."""
+    if row == fog_row(names) and "dutchman" in names:
+        return 7, names["dutchman"][0]
+    if row == airport_row(names) and "atc" in names:
+        return 10, names["atc"][0]
+    return None
+
+
 def draw_cheats(ch, co, note):
     """The panel, drawn over the live frame rather than instead of it, so that
     what you change to the weather happens in front of you.
@@ -34346,7 +35017,8 @@ def draw_cheats(ch, co, note):
             + groups["VIEWS"] + [(")", "still scenes")])
     middle = [("", "PARTS OF TOWN")] + [(d["key"], d["name"]) for d in DISTRICTS]
     middle += [names[kind] for kind in CHEAT_ZONES if kind in names]
-    middle += gap + groups["TRAVEL"]
+    middle += gap + [airport_row(names) if row == names.get("airport") else row
+                     for row in groups["TRAVEL"]]
     sky = [("", "WEATHER & SKY"),
            ("w", weather_name()), ("L", "strike now"),
            ("s", "sky " + clouds_name()), ("a", "people " + crowd_name()),
@@ -34387,8 +35059,9 @@ def draw_cheats(ch, co, note):
             if k:
                 _text(ch, co, y, cx, k, GOLD)
                 _text(ch, co, y, cx + 2, label[:col - 3], HUD)
-                if (k, label) == fog_row(names) and "dutchman" in names:
-                    _text(ch, co, y, cx + 7, names["dutchman"][0], GOLD)
+                two = second_key((k, label), names)
+                if two is not None:
+                    _text(ch, co, y, cx + two[0], two[1], GOLD)
             elif label:
                 _text(ch, co, y, cx, label[:col - 1], GOLD)
     if note:
@@ -51197,6 +51870,7 @@ def main(stdscr):
     poke = None                 # in a Pokemon Center: {"door", "heal"}
     museum = None               # walking round the museum: a Museum
     aquarium = None             # and round the aquarium: an Aquarium
+    atc = None                  # up in the control tower, a shift: an Atc
 
     def elsewhere():
         """Somewhere of its own, off the street: down a manhole, in a cab,
@@ -51210,7 +51884,8 @@ def main(stdscr):
                 or vendor is not None or ride is not None or cruise is not None
                 or boat is not None or fishing is not None or shop is not None
                 or trip is not None or sub is not None or rocket is not None
-                or train is not None or museum is not None or aquarium is not None)
+                or train is not None or museum is not None or aquarium is not None
+                or atc is not None)
     ledger = {"jumps": 0}       # what the city has seen you do, for the priest
     jackpot_pull = None         # the pull that last paid 777, so it is had once
     table = Blackjack(wallet)   # and the table on the other side
@@ -51500,7 +52175,7 @@ def main(stdscr):
                                               fuel=gate_fuel(int(now * 1000.0))),
                                     "last": now}
                             reading = False
-                            poke = museum = aquarium = None
+                            poke = museum = aquarium = atc = None
                             ledger["jumps"] += 1
                             street = True
                             note = "-> " + name
@@ -51806,6 +52481,14 @@ def main(stdscr):
                     cam_x, cam_z, yaw = aqua_exit(aquarium.venue)
                     aquarium = None
                     note, note_at = "out of the doors and back in the street", now
+            elif atc is not None and key not in (ord("q"), CHEAT_KEY):
+                if key in (ord("z"), ord("Z")):
+                    _big_screens[0] = not _big_screens[0]     # big screens, off and on
+                elif atc.key(key, now) == "out":
+                    cam_x, cam_z, yaw = atc_exit(atc.home)
+                    note = "down the stairs and out on the apron - $%+d tonight" % (
+                        atc.earned)
+                    note_at, atc = now, None
             elif museum is not None and key not in (ord("q"), CHEAT_KEY):
                 if key in (ord("z"), ord("Z")):
                     _big_screens[0] = not _big_screens[0]     # big screens, off and on
@@ -52738,6 +53421,14 @@ def main(stdscr):
             cam_x, cam_z, yaw = aqua_exit(aquarium.venue)
             aquarium = None
             note, note_at = "out of the doors and back in the street", now
+        if atc is not None:
+            atc.step(now)
+            if atc.pay:
+                wallet.give(atc.pay)        # a landing, a handoff
+                atc.pay = 0
+            if atc.fine:
+                wallet.take(min(atc.fine, wallet.money))
+                atc.fine = 0
         if museum is not None and museum.step(now) == "out":
             cam_x, cam_z, yaw = museum_exit(museum.venue)
             museum = None
@@ -52811,6 +53502,11 @@ def main(stdscr):
             else:
                 cam_x, cam_z = step_out(cam_x, cam_z, yaw)
                 note, note_at = "a ticket is $%d" % AQUA_FEE, now
+            fwd = side = spin = 0.0
+            autopilot = False
+            venue = None
+        if venue is not None and venue[0] == "atc":
+            atc = Atc(venue[1]["home"], now)
             fwd = side = spin = 0.0
             autopilot = False
             venue = None
@@ -53312,6 +54008,9 @@ def main(stdscr):
         elif street and aquarium is not None:
             ch, co = render_aquarium(aquarium, width, height, now)
             hud = AQUA_HUD % aquarium.hint()
+        elif street and atc is not None:
+            ch, co = render_atc(atc, width, height, now)
+            hud = ATC_HUD % atc.hint()
         elif street and museum is not None:
             ch, co = render_museum(museum, width, height, now)
             hud = MUSEUM_HUD % museum.hint()

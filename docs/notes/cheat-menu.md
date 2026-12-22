@@ -65,8 +65,11 @@ seconds - see What comes up off the end of the pier. `_` because it was one of t
 with no case twin left (`l` would pair with `L`, the strike).
 **`|`, the Flying Dutchman** (NIGHTS, on the fog night's row - "# fog  | dutchman" - because
 the column is at the 19 rows 80x24 allows): to the foot of the nearest ocean pier, on to her
-fog night, and she comes out of the fog in four seconds - see The Flying Dutchman. That leaves
-`}` the one key with no case twin.
+fog night, and she comes out of the fog in four seconds - see The Flying Dutchman.
+**`}`, the control tower** (TRAVEL, on the airport's row - "' airport } tower" - since TRAVEL
+is full too): before the tower's door, facing it - see The control tower, working the traffic.
+That was the last key with no case twin; `second_key()` puts a shared row's second key where it
+goes. Anything new on the panel now needs a row given up or shared, and a key with a twin.
 
 **Four columns** (`draw_cheats()`): NIGHTLIFE (the raves, the Strip, lemonade, the
 stargazer, closing time), MONEY and VIEWS; the PARTS OF TOWN (the districts `1`–`8`, then `9`

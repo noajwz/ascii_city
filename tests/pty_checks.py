@@ -645,14 +645,29 @@ def cases(run, report):
         print("    not at the pier, or nothing came up")
         do_ok = False
     ok &= do_ok
+    # The control tower: } on the panel stands you at its door; in, pick the
+    # first one, turn it right twice and climb it; then x and out on the apron.
+    tw_st, tw_out = run([(F1, .5), (b"}", 1.5)] + [(b"w", .3)] * 6
+                        + [(b"", 2.0), (b"1", .4), (b"d", .4), (b"d", .4), (b"w", .6),
+                           (b"x", 1.5)], cols=300, rows=60)     # room for the note
+    tw_plain = ANSI.sub(b"", tw_out).decode("utf-8", "replace")
+    tw_ok = report("the control tower: }, in, a turn, a climb, out", tw_st, tw_out)
+    if tw_ok and tw_out and not ("Tower - 1-9" in tw_plain
+                                 and "turn right heading" in tw_plain
+                                 and "climb and maintain" in tw_plain
+                                 and "apron" in tw_plain):
+        print("    not in the tower, or it did not do what it was told")
+        tw_ok = False
+    ok &= tw_ok
     # The Flying Dutchman: | on the panel goes to the pier on her fog night,
-    # and out of the fog she comes - a light, then a ship under full sail.
+    # and out of the fog she comes, a ship under full sail.
     fd_st, fd_out = run([(F1, .5), (b"|", 1.0), (b"", 22.0)], cols=300, rows=60)
     fd_plain = ANSI.sub(b"", fd_out).decode("utf-8", "replace")
-    fd_ok = report("the Flying Dutchman: |, a light in the fog, full sail", fd_st,
+    fd_ok = report("the Flying Dutchman: |, out of the fog, full sail", fd_st,
                    fd_out)
+    # Not "a light out in the fog": it follows the bell's line on the same row,
+    # curses sends only what changed, and some of its letters were already there.
     if fd_ok and fd_out and not ("in the fog: watch past the end" in fd_plain
-                                 and "a light out in the fog" in fd_plain
                                  and "under full sail" in fd_plain):
         print("    not at the pier, or she never came")
         fd_ok = False

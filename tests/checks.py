@@ -2130,7 +2130,8 @@ big = ([[" "]*100 for _ in range(30)], [[0]*100 for _ in range(30)])
 ac.draw_cheats(big[0], big[1], "-> casino")
 text = "\n".join("".join(r) for r in big[0])
 check("the panel lists everything it does",
-      all(n in text for _, n, _ in ac.CHEAT_PLACES)
+      # a shared row says "airport", not "the airport": room for the tower on it
+      all(n in text or n.replace("the ", "") in text for _, n, _ in ac.CHEAT_PLACES)
       and ac.weather_name() in text and "strike now" in text and "people" in text
       and "sky " in text and "dawn" in text and "traffic" in text)
 taxi_kinds_ = {k_ for _, k_ in ac.TAXI_DESTS}
@@ -6623,6 +6624,225 @@ check("out of the window: the frame round it, the seatbelt sign, the wingtip lig
 check("and dozing off wakes you on the approach",
       ac.flight_stage(fhome, ac.flight_marks(fhome)[0] + 10.0) == "on approach"
       and ac.flight_time_at(ac.flight_marks(fhome)[0], fhome) < flen)
+
+# --- up in the control tower ----------------------------------------------------
+# The door at the foot of the tower takes you up to the scope: the airport's own
+# runways, the one in use by the wind, the traffic to bring down and send on.
+asp = ac.find_place(x0, z0, "atc")
+ahome = ac.zone_home("airport", int(asp[0] // ac.CELL), int(asp[1] // ac.CELL))
+adx, adz = ac.atc_door(ahome)
+ex_ = ac.atc_exit(ahome)
+check("} on the panel stands you before the tower's door, and in it is the tower",
+      ac.venue_at(adx, adz) == ("atc", {"home": ahome})
+      and ac.venue_at(*asp[:2]) is None
+      and ac.can_stand(*asp[:2]) and ac.can_stand(*ex_[:2])
+      and ac.venue_at(*ex_[:2]) is None
+      and ac.airport_part(ahome[0] - 19, ahome[1] + 38) == "tower")
+bulb0_ = ac.BULB
+ac.BULB = 1009
+dg_, dc_ = ac.render_street(ac.View(asp[0], asp[1], asp[2], 120, 36), 400.0)[:2]
+ac.BULB = bulb0_
+check("and the door is lit, in the middle of the view",
+      sum(1 for r_ in dc_ for c_ in r_[50:70] if c_ == 1009) > 20)
+at_ = ac.Atc(ahome, 1000.0, seed=3)
+wx_, wz_ = ac.air_wind(1000.0)
+check("a shift starts with two coming in and one to go, on runways into the wind",
+      sorted(p_["kind"] for p_ in at_.planes) == ["arr", "arr", "dep"]
+      and len(at_.ends) == 2 and {e_[4] for e_ in at_.ends} == {0, 1}
+      and all(math.sin(math.radians(e_[1])) * wx_ + math.cos(math.radians(e_[1])) * wz_
+              <= 1e-9 for e_ in at_.ends)
+      and "with you" in " ".join(l_[2] for l_ in at_.log))
+
+
+def atc_plane_(a_, kind_, x_, y_, hdg_, alt_):
+    """A plane put where a check wants it, alone in the sky."""
+    a_.planes[:] = []
+    a_.pairs = {}
+    p_ = a_.spawn(a_.clock, kind_)
+    p_.update(x=x_, y=y_, hdg=hdg_, want=hdg_, alt=float(alt_), want_alt=alt_,
+              dot=(x_, y_), trail=[])
+    a_.next_at = 1e18                   # and nobody else coming
+    a_.sel = p_["n"]
+    return p_
+
+
+def atc_run_(a_, secs_, hz_=10.0):
+    t_ = a_.clock
+    for _ in range(int(secs_ * hz_)):
+        t_ += 1.0 / hz_
+        a_.step(t_)
+
+
+# An arrival 8 nm out on the first runway's centre line, at 2500, lined up.
+at_ = ac.Atc(ahome, 1000.0, seed=3)
+e_ = at_.ends[0]
+c_ = math.radians(e_[1])
+p_ = atc_plane_(at_, "arr", e_[2] - math.sin(c_) * 8.0, e_[3] - math.cos(c_) * 8.0,
+                e_[1], 2500)
+at_.key(ord("l"), at_.clock)
+cleared_ = p_["state"] == "app"
+atc_run_(at_, 90.0)
+check("lined up and low enough, l is the approach, and down it comes, paid",
+      cleared_ and at_.count["land"] == 1 and not at_.planes
+      and at_.pay == ac.ATC_PAY["land"] and "down on %s" % e_[0] in at_.log[-1][2])
+p_ = atc_plane_(at_, "arr", e_[2] - math.sin(c_) * 8.0, e_[3] - math.cos(c_) * 8.0,
+                e_[1], 9000)
+at_.key(ord("l"), at_.clock)
+high_ = p_["state"] == "air" and "too high" in at_.log[-1][2]
+p_ = atc_plane_(at_, "arr", e_[2] + math.cos(c_) * 8.0, e_[3] - math.sin(c_) * 8.0,
+                (e_[1] + 90.0) % 360.0, 2500)
+at_.key(ord("l"), at_.clock)
+check("too high, or across the runway, and the pilot says unable",
+      high_ and p_["state"] == "air" and "unable" in at_.log[-1][2])
+# The keys: a and d ten degrees, w and s a thousand feet, and what you said.
+p_ = atc_plane_(at_, "arr", 10.0, 10.0, 200.0, 8000)
+at_.key(ord("d"), at_.clock)
+at_.key(ord("d"), at_.clock)
+right_ = p_["want"] == 220.0 and "turn right heading 220" in at_.log[-1][2]
+at_.key(ord("a"), at_.clock)
+at_.key(ord("a"), at_.clock)
+at_.key(ord("a"), at_.clock)
+left_ = p_["want"] == 190.0 and "turn left heading 190" in at_.log[-1][2]
+for _ in range(9):
+    at_.key(ord("w"), at_.clock)
+up_ = p_["want_alt"] == ac.ATC_CEILING
+for _ in range(15):
+    at_.key(ord("s"), at_.clock)
+check("a d turn it ten degrees, w s a thousand feet, and the radio says so",
+      right_ and left_ and up_ and p_["want_alt"] == ac.ATC_LOW
+      and "descend and maintain %d" % ac.ATC_LOW in at_.log[-1][2])
+atc_run_(at_, 15.0)
+check("and it flies what it was given: round to it, down towards it",
+      abs(ac._hdg_diff(p_["hdg"], 190.0)) < 1.0 and p_["alt"] < 8000 - 1500)
+# A departure: off, round to its fix, up, and handed on.
+at_ = ac.Atc(ahome, 1000.0, seed=3)
+e_ = at_.ends[0]
+p_ = atc_plane_(at_, "dep", e_[2], e_[3], e_[1], 0)
+p_.update(state="hold", rw=e_[4], end=e_, alt=0.0, want_alt=3000, spd=0.0, dot=None)
+at_.key(ord("t"), at_.clock)
+atc_run_(at_, ac.ATC_ROLL + 2.0)
+up_ = p_["state"] == "air" and p_["alt"] > 300.0
+fb_ = ac.ATC_FIXES[p_["fix"]][1]
+for _ in range(60):
+    p_["want"] = round(math.degrees(math.atan2(
+        math.sin(math.radians(fb_)) * 30.0 - p_["x"],
+        math.cos(math.radians(fb_)) * 30.0 - p_["y"])) % 360.0 / 10.0) * 10.0 % 360.0
+    p_["want_alt"] = 7000
+    atc_run_(at_, 3.0)
+check("t is the take-off; turned for its fix and up to 7000 it is handed on, paid",
+      up_ and at_.count["off"] == 1 and not at_.planes and at_.count["lost"] == 0
+      and "contact center" in at_.log[-1][2])
+p_ = atc_plane_(at_, "dep", 0.0, 20.0, (fb_ + 180.0) % 360.0, 3000)
+p_["state"] = "air"
+atc_run_(at_, 60.0)
+check("one that goes out low, or the wrong way, is lost, and a fine",
+      at_.count["lost"] == 1 and at_.fine == ac.ATC_FINE["lost"]
+      and "left your airspace" in at_.log[-1][2])
+# Two at one height, nose to nose: the alert, then a near miss; three, and off.
+at_ = ac.Atc(ahome, 1000.0, seed=3)
+for n_ in range(3):
+    p_ = atc_plane_(at_, "arr", -5.0, 0.0, 90.0, 6000)
+    q_ = at_.spawn(at_.clock, "arr")
+    q_.update(x=5.0, y=0.0, hdg=270.0, want=270.0, alt=6000.0, want_alt=6000)
+    atc_run_(at_, 18.0)
+    if n_ == 0:
+        first_ = (at_.count["conflict"] == 1 and at_.in_conflict(p_)
+                  and "conflict alert" in " ".join(l_[2] for l_ in at_.log))
+    atc_run_(at_, 10.0)
+check("two too close: the conflict alert, then a near miss, both fined",
+      first_ and at_.count["miss"] == 3
+      and at_.fine >= 3 * (ac.ATC_FINE["conflict"] + ac.ATC_FINE["miss"]))
+sel0_ = at_.sel
+at_.key(ord("d"), at_.clock)
+check("three near misses and the supervisor takes the scope; only x does anything",
+      at_.over is not None and at_.hint().startswith("relieved")
+      and at_.key(ord("x"), at_.clock) == "out" and at_.sel == sel0_)
+# Clear one off while another is on short final to the same runway.
+at_ = ac.Atc(ahome, 1000.0, seed=3)
+e_ = at_.ends[0]
+c_ = math.radians(e_[1])
+p_ = atc_plane_(at_, "arr", e_[2] - math.sin(c_) * 3.0, e_[3] - math.cos(c_) * 3.0,
+                e_[1], 900)
+at_.key(ord("l"), at_.clock)
+q_ = at_.spawn(at_.clock, "dep")
+q_.update(x=e_[2], y=e_[3], hdg=e_[1], state="hold", rw=e_[4], end=e_)
+at_.clear_off(q_, at_.clock)
+check("cleared off with one on short final, and that one goes around",
+      p_["state"] == "air" and at_.count["around"] == 1 and p_["want_alt"] == 3000
+      and "going around" in " ".join(l_[2] for l_ in at_.log[-3:]))
+# The radar shows a plane where the sweep last found it.
+at_ = ac.Atc(ahome, 1000.0, seed=3)
+p_ = atc_plane_(at_, "arr", 0.0, 12.0, 90.0, 8000)
+at_.sweep = at_._sweep(at_.clock)
+moves_ = []
+for _ in range(80):
+    atc_run_(at_, 0.1)
+    moves_.append(p_["dot"])
+check("the scope paints each one as the sweep goes over it, once a turn of the radar",
+      len(set(moves_)) in (2, 3) and len(p_["trail"]) >= 1)
+# A shift played by a careful robot: it gets them down and sends them on.
+at_ = ac.Atc(ahome, 1000.0, seed=11)
+t_ = at_.clock
+e_ = at_.ends[0]
+c_ = math.radians(e_[1])
+while t_ < 1000.0 + 300.0 and at_.over is None:
+    t_ += 0.1
+    at_.step(t_)
+    for p_ in list(at_.planes):
+        if p_["kind"] == "arr" and p_["state"] in ("air", "orbit"):
+            fit_, _ = at_.approach_fit(p_)
+            if fit_ is not None and fit_[4] == e_[4]:
+                at_.clear_land(p_)
+                continue
+            gx_, gy_ = e_[2] - math.sin(c_) * 10.0, e_[3] - math.cos(c_) * 10.0
+            d_ = math.hypot(gx_ - p_["x"], gy_ - p_["y"])
+            w_ = math.degrees(math.atan2(gx_ - p_["x"], gy_ - p_["y"])) if d_ > 1.5 \
+                else e_[1]
+            p_["want"], p_["state"] = round(w_ % 360 / 10) * 10 % 360, "air"
+            p_["want_alt"] = 3000 if d_ < 9 else 4000 + 1000 * p_["n"]
+        elif p_["kind"] == "dep" and p_["state"] == "hold":
+            if not any(q_["state"] == "roll" or (q_["state"] == "app" and
+                       q_["rw"] == p_["rw"] and at_.along(q_) < 6)
+                       for q_ in at_.planes):
+                at_.clear_off(p_, t_)
+        elif p_["kind"] == "dep" and p_["state"] == "air":
+            b_ = math.radians(ac.ATC_FIXES[p_["fix"]][1])
+            p_["want"] = round(math.degrees(math.atan2(
+                math.sin(b_) * 30 - p_["x"], math.cos(b_) * 30 - p_["y"]))
+                % 360 / 10) * 10 % 360
+            p_["want_alt"] = 6000 + 1000 * (p_["n"] % 3)
+check("five minutes worked by a careful robot: landings and handoffs, and money",
+      at_.count["land"] >= 2 and at_.count["off"] >= 2,
+      str(at_.count) + " $%+d" % at_.earned)
+# Every size, every state; and big.
+ok_ = True
+for w_, h_ in ((40, 14), (60, 20), (80, 24), (97, 31), (120, 36), (299, 87),
+               (300, 90), (451, 133)):
+    for t_ in (0.0, 30.0, 200.0):
+        try:
+            g_, c2_ = ac.render_atc(at_, w_, h_, at_.clock + t_)
+            ok_ &= len(g_) == h_ and all(len(r_) == w_ for r_ in g_)
+        except Exception as e2_:                        # noqa: BLE001
+            ok_ = False
+            print("   ", w_, h_, t_, repr(e2_))
+over_ = ac.Atc(ahome, 1000.0, seed=3)
+over_.over = over_.clock
+og_ = "\n".join("".join(r_) for r_ in ac.render_atc(over_, 120, 36, 1000.0)[0])
+check("the scope draws at every size, odd ones too, and relieved",
+      ok_ and "RELIEVED OF DUTY" in og_)
+sm_ = "\n".join("".join(r_) for r_ in ac.render_atc(at_, 120, 36, at_.clock)[0])
+bg_ = "\n".join("".join(r_) for r_ in ac.render_atc(at_, 300, 90, at_.clock)[0])
+ac._big_screens[0] = False
+zz_ = "\n".join("".join(r_) for r_ in ac.render_atc(at_, 300, 90, at_.clock)[0])
+ac._big_screens[0] = True
+check("on a big window the tower's name goes up in block letters, and z takes it down",
+      ac.big_scale(300, 90) == 2 and "### # # ##" in bg_ and "### # # ##" not in sm_
+      and "### # # ##" not in zz_ and ac.big_scale(299, 87) == 1)
+s80_ = ac.render_atc(at_, 80, 24, at_.clock)[0]
+check("at 80x24 the strips fit beside the scope, and the HUD on the bottom row",
+      all(len("".join(r_).rstrip()) <= 80 for r_ in s80_)
+      and len(ac.ATC_HUD % "Dockside Tower") <= 80
+      and all(c_ == " " for c_ in s80_[-1]))
 
 # --- what hides behind a building, up high ------------------------------------------
 # A low building near you, rows 20 to 29, and a tall one behind it showing over

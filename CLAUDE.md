@@ -60,6 +60,7 @@ or change something. Notes cross-reference each other by title ("see The univers
 - `suburbs.md` - The suburbs
 - `strip.md` - The Strip
 - `airport.md` - The airport
+- `control-tower.md` - The control tower, working the traffic
 - `university.md` - The university
 - `metro.md` - The metro
 - `pokemon-center.md` - The Pokemon Center

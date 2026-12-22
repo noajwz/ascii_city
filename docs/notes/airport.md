@@ -232,7 +232,8 @@ field is wider now and starts inside the main one's wavy edge, where taxiway A r
 ROUTE page show it; `ck.gate_on()` / `v.my_gate` keep the parked jet off your own stand. Flown
 from gate to gate with the autopilot: 50 of 50 parked, bar one blown off the runway by a storm.
 
-**The control tower, with its radar.** `draw_atc_tower()` draws over the one-cell shaft `lot()`
+**The control tower, with its radar** (and its door, up to a scope you work: see The
+control tower, working the traffic). `draw_atc_tower()` draws over the one-cell shaft `lot()`
 builds (`ATC_TOP` tall): a cab wider than it, a ring of lit glass with a catwalk and a roof, a
 mast, and the radar going round once every `RADAR_TURN` - long, edge on, long again, which is
 what reads as turning; the beacon is on top of the mast now. `draw_airport()` draws it in the
