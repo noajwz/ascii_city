@@ -35,7 +35,7 @@ or change something. Notes cross-reference each other by title ("see The univers
 - `blackout.md` - The blackout
 - `night-the-sky-has-something-in-it.md` - The night the sky has something in it
 - `river.md` - The river
-- `canals.md` - The canal quarter, its brown cafés, and the ice
+- `canals.md` - The canal quarter, its brown cafés, the ice, and the flower market
 - `what-is-on-the-river.md` - What is on the river
 - `promenade.md` - The promenade, and what is on the water
 - `off-the-pier.md` - What comes up off the end of the pier

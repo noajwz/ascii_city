@@ -1754,7 +1754,7 @@ def coast_reset():
                  "_lair_cache", "_cab_seen", "_station_cache", "_center_cache",
                  "_shore_cache", "_coast_cache", "_beach_blocks", "_kiosk_cache",
                  "_wreck_cache", "_bio_cache", "_anchor_cache", "_island_cache",
-                 "_cave_cache", "_cafe_cache"):
+                 "_cave_cache", "_cafe_cache", "_market_cache"):
         globals()[name].clear()
 
 
@@ -2145,6 +2145,9 @@ def draw_canal_things(ch, co, v, walls, now, wet):
         draw_canal_bridges(ch, co, v, walls, xa, xb, za, zb, now, wet)
         draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet)
         draw_canal_lamps(ch, co, v, walls, xa, xb, za, zb, i0, now, wet)
+        row = canal_market(i0)
+        if row:
+            draw_market(ch, co, v, walls, row, now, wet)
         if v.ice >= SKATE_ON:
             draw_skaters(ch, co, v, walls, xa, xb, za, zb, i0, now)
 
@@ -2198,6 +2201,7 @@ def draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
     its windows lit, pots of something on the roof, a stovepipe with smoke
     going up. As points in the world, not a sprite: looked at from a quay
     you see one end-on, and a picture of its side would be wrong."""
+    row = canal_market(i0)
     for side, x in ((0, xa + 1.3), (1, xb - 1.3)):
         z = za + 3.0
         slot = 0
@@ -2211,6 +2215,10 @@ def draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
             if _is_road(int(z0 // CELL), ZP, 137) or _is_road(
                     int((z0 + CANAL_BOAT_L) // CELL), ZP, 137):
                 continue                        # not under a bridge
+            if row and row[0]["side"] == side and (
+                    z0 < row[-1]["z1"] + 1.0
+                    and z0 + CANAL_BOAT_L > row[0]["z0"] - 1.0):
+                continue                        # where the flower stalls are moored
             draw_houseboat(ch, co, v, walls, x, z0, z0 + CANAL_BOAT_L, m, now, wet)
 
 
@@ -2360,7 +2368,7 @@ def skaters_on(xa, xb, za, zb, i0, now, ice):
         speed = 3.0 + (m % 100) / 100.0 * 3.5
         p = (now * speed + (m >> 7) % 997) % (2.0 * run)
         z = lo + (p if p < run else 2.0 * run - p)
-        lane = xa + 0.9 + ((m >> 17) % 100) / 100.0 * max(0.1, xb - xa - 1.8)
+        lane = xa + 2.6 + ((m >> 17) % 100) / 100.0 * max(0.1, xb - xa - 5.2)
         x = lane + 0.35 * math.sin(now * 2.4 + k)
         out.append((x, z, int(now * 1.2 + k * 0.5) % 2,
                     SKATE_COATS[(m >> 24) % len(SKATE_COATS)]))
@@ -3007,16 +3015,7 @@ def render_cafe(cf, visit, width, height, now, k=1):
     wet, snow = rain_intensity(now), snowfall(now)
     seed = cf["seed"]
     ice = canal_ice(now)
-    skaters = []
-    if ice >= SKATE_ON:
-        # Going past the window on the ice, both ways.
-        for n in range(5):
-            m = _mix(n, seed, 7349)
-            p = (now * (0.25 + (m % 40) / 100.0) + (m >> 8) % 97) % 18.0
-            p0 = (p if p < 9.0 else 18.0 - p) - 1.0
-            skaters.append((p0, 1.3 - 0.08 - ((m >> 3) % 4) * 0.09,
-                            CAFE_SKATE[int(now * 1.3 + n) % 2],
-                            mus(SKATE_COATS[(m >> 5) % len(SKATE_COATS)])))
+    skaters = window_skaters(seed, now)        # going past on the ice, both ways
     for y in range(height):
         rr, chy, coy = room[y], ch[y], co[y]
         for x in range(width):
@@ -3166,6 +3165,458 @@ def render_cafe(cf, visit, width, height, now, k=1):
             ch[y][x], co[y][x] = " ", 0
     menu = "   ".join("%d %s $%d" % (n + 1, name.lower(), p)
                       for n, (name, p, _) in enumerate(CAFE_MENU))
+    _text(ch, co, menu_y, max(0, (width - len(menu)) // 2), menu[:width], HUD)
+    return ch, co
+
+# --- the flower market -------------------------------------------------------------
+# Asked for on 2026-12-25, the third of the canal ideas: "the flower-market". On one
+# canal in each quarter a row of flower stalls is moored along a quay, the way they
+# have been on the Singel since there were tulips: each a barge with a glasshouse
+# on it, its roof of panes lit warm from inside, tiers of zinc buckets packed with
+# tulips in every colour, nets of bulbs hung from the frame, and buckets out on the
+# quay in front. Walk to the edge of the quay at one and you are at its counter:
+# the florist in her apron, the wall of flowers, the canal behind through the
+# glass. A number buys a bunch, and she wraps it in paper.
+MARKET_STALL_L = 7.0    # a stall's barge, long
+MARKET_GAP = 1.2        # between one stall and the next
+MARKET_MOST = 6         # stalls in the row, at the most
+MARKET_REACH = 1.6      # how near the quay's edge in front of one before you are at it
+MARKET_SEEN = 95.0      # how far off the stalls are drawn
+MARKET_WRAP = 1.8       # seconds she takes to wrap a bunch
+MARKET_ARMS = 5         # bunches you can carry
+MARKET_NAMES = ["DE TULP", "BLOEMEN VAN DAM", "FLORA", "HET BOLLENSCHIP",
+                "DE ZWARTE TULP", "KWEKERIJ DE WIT", "BLOEMEN JANSEN", "DE LELIE",
+                "TULPEN & ZO", "DE GOUDEN BOL"]
+# What is in the front row of buckets: its name, price, colour and flower.
+MARKET_MENU = [("RODE TULPEN", 5, "red", "@"), ("GELE TULPEN", 5, "yellow", "@"),
+               ("WITTE TULPEN", 5, "cream", "@"), ("ZWARTE TULPEN", 7, "royal", "@"),
+               ("ROZEN", 8, "wine", "%"), ("BOLLEN", 3, "tan", "o")]
+MARKET_COLS = ("red", "yellow", "orange", "wine", "cream", "royal", "orange", "sky")
+MARKET_HELLO = ["Tulpen! Fresh this morning from the fields. Ten for five.",
+                "Goedenavond! Look as long as you like - touch a little.",
+                "Flowers for someone? Or for yourself. Both are allowed.",
+                "The black ones are the Queen of the Night. Nearly sold out."]
+MARKET_SNOWING = ("Snow on the glass! The tulips don't mind - "
+                  "they're from the greenhouse.")
+MARKET_ICE = "Everyone's on the ice, nobody's buying. Buy a tulip, warm my heart."
+MARKET_WRAPPING = "* she wraps them in paper, and ties it with string *"
+MARKET_SAID = [
+    ["Red. For love - or for sorry. The same flower, it works for both."],
+    ["Yellow, like the sun we never get. Put them in the window."],
+    ["White. Very calm, very elegant. Cut the stems on a slant."],
+    ["The Queen of the Night. Nearly black. My favourite - don't tell the others."],
+    ["Roses? At a tulip stall? ... Fine. I keep one bucket. For emergencies."],
+    ["Bulbs. In the ground in October, up in April. A promise in a bag."],
+]
+MARKET_LINES = ["My grandfather had this boat. Cheaper flowers. The boat wasn't.",
+                "Once a tulip cost a house here. Now it's fifty cents. Progress.",
+                "The boat floats, the stall doesn't move. Thirty years now.",
+                "Keep them cool and they last a week. Keep them by the heater, a day."]
+MARKET_FULL = "your arms are full"
+MARKET_HUD = " %s, flowers on the canal  -  1-6 buy a bunch  -  x walks out  -  q quit "
+MARKET_FLORIST = [
+    "  .~~~~.  ",
+    " ( o  o ) ",
+    "  \\ -- /  ",
+    " .-'--'-. ",
+    "/| |##| |\\",
+    " | |##| | ",
+]
+MARKET_WRAP_ART = [
+    "  .~~~~.  ",
+    " ( ^  ^ ) ",
+    "  \\ o  /  ",
+    " .-'--'-@@",
+    "/| |##|<V>",
+    " | |##| V ",
+]
+# The bunch in your arms: the flowers, the stems, the paper round them.
+MARKET_BUNCH = (["  ...  ", " ..... ", "  \\|/  ", " \\===/ ", "  \\=/  ", "   V   "],
+                ["  hhh  ", " hhhhh ", "  lll  ", " ppppp ", "  ppp  ", "   p   "])
+_market_cache = {}
+
+
+def canal_market(i0):
+    """The flower market on the canal whose water starts at column i0, worked
+    out once: one canal in each quarter has one, along the quay across from
+    its brown cafe, in the longest stretch of it between two bridges. A list
+    of its stalls - {"i0", "n", "side", "x", "z0", "z1", "door", "seed",
+    "name"} - or None."""
+    if i0 in _market_cache:
+        return _market_cache[i0]
+    _evict(_market_cache, 2000)
+    hit = None
+    span = canal_span(i0)
+    home = canal_home(i0)
+    if span is not None and span[0] == i0 and home is not None:
+        starts = sorted({s_[0] for s_ in (canal_span(i)
+                                          for i in range(home[0] - CANAL_HALF,
+                                                         home[0] + CANAL_HALF + 1))
+                         if s_ is not None})
+        if starts and starts[_mix(home[0], 0, 7361) % len(starts)] == i0:
+            cf = canal_cafe(i0)
+            side = ((0 if cf["f"] == 0 else 1) if cf is not None
+                    else _mix(i0, 1, 7361) & 1)
+            s = far_shore(i0)
+            run, best = [], []
+            for j in range(s - CANAL_DEEP + 1, s + 2):
+                if j <= s and not _is_road(j, ZP, 137):
+                    run.append(j)
+                    continue
+                if len(run) > len(best) or (len(run) == len(best) and run):
+                    best = run
+                run = []
+            length = len(best) * CELL - 3.0
+            n = min(MARKET_MOST, int((length + MARKET_GAP)
+                                     / (MARKET_STALL_L + MARKET_GAP)))
+            if n >= 2:
+                xa, xb = i0 * CELL, (i0 + span[1]) * CELL
+                x = xa + 1.5 if side == 0 else xb - 1.5
+                q = xa - 0.4 if side == 0 else xb + 0.4
+                z = best[0] * CELL + 1.5 + (length - n * (MARKET_STALL_L + MARKET_GAP)
+                                            + MARKET_GAP) * 0.5
+                m = _mix(i0, 2, 7363)
+                hit = []
+                for k in range(n):
+                    z0 = z + k * (MARKET_STALL_L + MARKET_GAP)
+                    z1 = z0 + MARKET_STALL_L
+                    hit.append({"i0": i0, "n": k, "side": side, "x": x, "z0": z0,
+                                "z1": z1, "door": (q, (z0 + z1) * 0.5),
+                                "seed": _mix(i0, k, 7365) % 9973,
+                                "name": MARKET_NAMES[(m + k * 3) % len(MARKET_NAMES)]})
+    _market_cache[i0] = hit
+    return hit
+
+
+def near_stalls(x, z, reach):
+    """The flower stalls within reach."""
+    for _, _, _, _, i0 in canals_about(x, z, reach):
+        for st in canal_market(i0) or ():
+            dx, dz = st["door"]
+            if (dx - x) ** 2 + (dz - z) ** 2 < reach * reach:
+                yield st
+
+
+def _market_spot(x, z):
+    """On the quay in the middle of the nearest flower market, facing the
+    stalls: a step forward is the edge, and the counter."""
+    best = None
+    i0 = int(x / CELL + BIG) - BIG
+    for k in range(i0 // CANAL_GAP - 3, i0 // CANAL_GAP + 4):
+        home = canal_home(k * CANAL_GAP + CANAL_GAP // 2)
+        if home is None:
+            continue
+        for _, _, _, _, i_ in canals_about(home[0] * CELL, z, 200.0):
+            row = canal_market(i_)
+            if not row:
+                continue
+            st = row[len(row) // 2]
+            out = -1.0 if st["side"] == 0 else 1.0
+            px, pz = st["door"][0] + out * 2.4, st["door"][1]
+            d = (px - x) ** 2 + (pz - z) ** 2
+            if (can_stand(px, pz) and d >= CHEAT_SKIP ** 2
+                    and (best is None or d < best[0])):
+                best = (d, px, pz, math.atan2(-out, 0.0))
+    return None if best is None else best[1:]
+
+
+def draw_market(ch, co, v, walls, row, now, wet):
+    """The flower stalls along the quay, farthest first: each a barge with a
+    glasshouse on it - its frame, its roof of panes and the lights along the
+    eaves - the tiers of buckets packed with flowers, and more out on the quay
+    in front; the name of the nearest over its eaves."""
+    stalls = sorted(row, key=lambda s_: -((s_["x"] - v.x) ** 2
+                                          + ((s_["z0"] + s_["z1"]) * 0.5 - v.z) ** 2))
+    dark = v.blackout and power_off(row[0]["i0"], int(row[0]["z0"] // CELL), now)
+    green, glass, zinc = mus("green"), mus("ice"), CONCRETE
+    frost = v.cover > 0.3
+    bob = 0.0 if v.ice >= CANAL_ICE_SEEN else 0.05 * math.sin(now * 0.8)
+    near = None
+    for st in stalls:
+        x, z0, z1, seed = st["x"], st["z0"], st["z1"], st["seed"]
+        mid = (z0 + z1) * 0.5
+        d2 = (x - v.x) ** 2 + (mid - v.z) ** 2
+        if d2 > MARKET_SEEN ** 2:
+            continue
+        near = st
+        out = -1.0 if st["side"] == 0 else 1.0
+        xf, xr = x + out * 1.3, x - out * 1.3      # its front, to the quay, and back
+        # Points closer together the closer it is, so that it holds together
+        # up close and costs little far off.
+        d = max(1.0, math.sqrt(d2) - MARKET_STALL_L * 0.5)
+        z = z0
+        while z <= z1:                              # the hull
+            for xx in (xf, xr):
+                put_point(ch, co, v, walls, xx, 0.3 + bob, z, "=", green)
+            z += min(0.45, max(0.1, d * 0.02))
+        n_ = int(MARKET_STALL_L / 1.75)
+        dy_ = min(0.75, max(0.12, d * 0.03))
+        for k in range(n_ + 1):                     # the glasshouse's frame
+            z = z0 + k * MARKET_STALL_L / n_
+            for xx in (xf, xr):
+                y = 0.6
+                while y < 2.45:
+                    put_point(ch, co, v, walls, xx, y + bob, z, "|", SNOW)
+                    y += dy_
+        nt = int(min(6, max(3, 8.0 / d)))
+        z = z0 + 0.3
+        while z < z1:                               # the roof: eaves, panes, ridge
+            for q in range(nt):
+                t = 0.7 * q / nt
+                for sgn in (-1.0, 1.0):
+                    put_point(ch, co, v, walls, x + sgn * 1.3 * (1.0 - t),
+                              2.55 + 0.7 * t + bob, z,
+                              "_" if frost and t else ("/" if sgn * out < 0 else "\\"),
+                              SNOW if frost and t else glass)
+            put_point(ch, co, v, walls, x, 3.3 + bob, z, "=", SNOW if frost else glass)
+            z += min(0.6, max(0.12, d * 0.03))
+        if not dark:
+            z = z0 + 0.6
+            while z < z1:                           # the lights along the eaves
+                put_lit(ch, co, v, walls, xf, 2.45 + bob, z, "o", BULB, max(wet, 0.4),
+                        now)
+                z += 1.3
+        # The tiers of buckets, from the front up, a colour a bucket.
+        nd = int(min(6, max(2, 5.0 / d)))
+        for tier, (dx, y) in enumerate(((0.35, 0.75), (0.8, 1.15), (1.25, 1.55))):
+            z = z0 + 0.4
+            while z < z1 - 0.3:
+                b = int((z - z0) / 0.9)
+                m = _mix(seed, tier * 16 + b, 7367)
+                col = mus(MARKET_COLS[m % len(MARKET_COLS)])
+                g = "@" if m & 16 else "*" if m & 32 else "o"
+                for q in range(nd):
+                    dy = 0.36 * q / nd
+                    put_point(ch, co, v, walls, xf - out * dx, y + dy + bob,
+                              z + dy * 0.5, g, col)
+                z += min(0.32, max(0.08, d * 0.025))
+        if not frost:                               # and out on the quay, in front
+            z = z0 + 0.5
+            while z < z1 - 0.4:
+                if abs(z - mid) > 1.1:
+                    m = _mix(seed, int(z * 3.0), 7369)
+                    qx = xf + out * 1.9
+                    put_point(ch, co, v, walls, qx, 0.25, z, "u", zinc)
+                    put_point(ch, co, v, walls, qx, 0.6, z, "@" if m & 4 else "*",
+                              mus(MARKET_COLS[m % len(MARKET_COLS)]))
+                z += 0.75
+    if near is not None:
+        # The name of the nearest, on the board over its eaves.
+        out = -1.0 if near["side"] == 0 else 1.0
+        pr = v.project(near["x"] + out * 1.3, 2.95, (near["z0"] + near["z1"]) * 0.5)
+        if pr is not None and pr[2] < 40.0:
+            name = " %s " % near["name"]
+            x0 = int(round(pr[0])) - len(name) // 2
+            for k, c in enumerate(name):
+                put_cell(ch, co, v, walls, x0 + k, int(round(pr[1])), pr[2], c, GOLD)
+
+
+def new_market_visit(st, now):
+    """At the counter of a flower stall: what you are carrying, what was said."""
+    hello = (MARKET_ICE if canal_ice(now) >= SKATE_ON
+             else MARKET_SNOWING if snowfall(now) > 0.0
+             else MARKET_HELLO[(st["seed"] + int(now / 600.0)) % len(MARKET_HELLO)])
+    return {"seed": st["seed"], "since": now, "t": None, "bunches": [], "say": hello}
+
+
+def market_buy(visit, n, wallet, now):
+    """Buy a bunch from bucket n: the note for the HUD if you cannot, or None.
+    She wraps it, and then it is in your arms - MARKET_ARMS of them at most."""
+    if visit["t"] is not None and now - visit["t"] < MARKET_WRAP:
+        return "she's still wrapping the last one"
+    if len(visit["bunches"]) >= MARKET_ARMS:
+        visit["say"] = "Your arms are full! Go on - give some away on the way home."
+        return MARKET_FULL
+    name, price, _, _ = MARKET_MENU[n]
+    if not wallet.take(price):
+        return "%s are $%d" % (name.lower(), price)
+    visit["bunches"].append(n)
+    m = _mix(int(now * 10.0), n, visit["seed"])
+    lines = MARKET_SAID[n] + (MARKET_LINES if m % 3 == 0 else [])
+    visit.update(t=now, say=lines[(m >> 3) % len(lines)])
+    return None
+
+
+def window_skaters(seed, now):
+    """The skaters going past a window onto a frozen canal, both ways: (where
+    along the glass, how high their feet, drawing, colour) for cafe_outside()."""
+    if canal_ice(now) < SKATE_ON:
+        return []
+    out = []
+    for n in range(5):
+        m = _mix(n, seed, 7349)
+        p = (now * (0.25 + (m % 40) / 100.0) + (m >> 8) % 97) % 18.0
+        p0 = (p if p < 9.0 else 18.0 - p) - 1.0
+        out.append((p0, 1.3 - 0.08 - ((m >> 3) % 4) * 0.09,
+                    CAFE_SKATE[int(now * 1.3 + n) % 2],
+                    mus(SKATE_COATS[(m >> 5) % len(SKATE_COATS)])))
+    return out
+
+
+def render_market(st, visit, width, height, now, k=1):
+    """At the counter of a flower stall on the canal: the glass roof over you
+    and the stall's name on its board, the lights and the bulbs hung from the
+    frame, the canal and the houses over the way through the back of it, the
+    florist, the tiers of buckets in every colour down to the front row with
+    its prices, and in your arms whatever you have bought."""
+    ch = [[" "] * width for _ in range(height)]
+    co = [[0] * width for _ in range(height)]
+    if width < 40 or height < 16:
+        _text(ch, co, height // 2 - 1, 1, ("~ %s, flowers on the canal ~"
+                                           % st["name"].lower())[:width - 1], GOLD)
+        _text(ch, co, height // 2 + 1, 1, visit["say"][:width - 1], BULB)
+        return ch, co
+    wet, snow, ice = rain_intensity(now), snowfall(now), canal_ice(now)
+    seed = st["seed"]
+    green, glass, leaf, zinc = mus("green"), mus("ice"), mus("leaf"), CONCRETE
+    frost = snow_cover(now) > 0.3
+    wrapping = visit["t"] is not None and now - visit["t"] < MARKET_WRAP
+
+    def stamp(x0, y0, art, paint, keys, s=1):
+        """A drawing s times over; paint gives each character's colour by a
+        letter, keys what the letters are."""
+        for r, line in enumerate(art):
+            for q, c in enumerate(line):
+                if c == " ":
+                    continue
+                attr = keys.get(paint[r][q], CURB) if paint else keys
+                for dy in range(s):
+                    for dx in range(s):
+                        yy, xx = y0 + r * s + dy, x0 + q * s + dx
+                        if 0 <= yy < height and 0 <= xx < width:
+                            ch[yy][xx], co[yy][xx] = c, attr
+
+    menu_y = height - 2
+    roof_h = max(4, height // 6)
+    # Through the back of the glasshouse: the canal, the quay over the way.
+    skaters = window_skaters(seed, now)
+    top, bot = roof_h + 1, menu_y - 1
+    for y in range(top, bot):
+        py = 0.75 + 1.7 * (1.0 - (y - top) / float(max(1, bot - top - 1)))
+        for x in range(width):
+            pz = 0.3 + 6.6 * x / float(width - 1)
+            ch[y][x], co[y][x] = cafe_outside(pz, py, x, y, now, seed, wet, snow, ice,
+                                              skaters)
+    step = max(10, width // 6)
+    for x in range(step, width - 2, step):          # the glass's mullions
+        for y in range(top, bot):
+            ch[y][x], co[y][x] = "|", SNOW
+    # The roof of panes, the snow on it, and the eaves with their lights.
+    for y in range(roof_h):
+        for x in range(width):
+            if frost and y < 2 and (_mix(x, y, 7371) % 3 or y == 0):
+                ch[y][x], co[y][x] = ("_" if y else "="), SNOW
+            elif (x + 2 * y) % 12 == 0:
+                ch[y][x], co[y][x] = "/", glass
+            elif (x - 2 * y) % 12 == 0:
+                ch[y][x], co[y][x] = "\\", glass
+            elif snow > 0.0 and _mix(x, y - int(now * 3.0), 7373) % 100 < snow * 8:
+                ch[y][x], co[y][x] = "*", SNOW
+    dark = (night(now)["blackout"]
+            and power_off(int(st["x"] // CELL), int(st["z0"] // CELL), now))
+    for x in range(width):
+        ch[roof_h][x], co[roof_h][x] = "=", green
+        if x % 6 == 3:
+            lit = not dark and _mix(x, int(now * 2.0), 7375) % 9
+            ch[roof_h + 1][x], co[roof_h + 1][x] = ("o", BULB) if lit else (".", CURB)
+    for x in range(0, width, step):                 # what hangs from the frame
+        h_ = (x // step) % 3
+        if h_ == 0:                                 # a net of bulbs
+            stamp(x + 3, roof_h + 1, [" | ", "(o)", "(o)"], None, mus("tan"), k)
+        elif h_ == 1:                               # dried flowers, upside down
+            stamp(x + 3, roof_h + 1, [" | ", "\\|/", "%%%"], ["   ", "lll", "www"],
+                  {"l": mus("tan"), "w": mus("wine")}, k)
+    # The tiers of buckets, from the back down to the front row.
+    front_top = menu_y - 1 - 5 * k
+    rows = max(2, min(5, (front_top - roof_h - 8 * k) // (3 * k)))
+    back_tops = [front_top + k - 4 * k - r * 3 * k for r in range(rows)]
+    # The florist behind it all, her apron over the counter.
+    fl = MARKET_WRAP_ART if wrapping else MARKET_FLORIST
+    fx = width // 2 - len(fl[0]) * k // 2
+    fy = back_tops[-1] + k - len(fl) * k
+    fpaint = ["  hhhhhh  ", " fffffffff", "  ffffff  ", " gggggggrr",
+              "gg gaag grr", " g gaag g r"]
+    stamp(fx, fy, fl, [p[:len(fl[r])] for r, p in enumerate(fpaint)],
+          {"h": mus("ochre"), "f": mus("tan"), "g": green, "a": mus("cream"),
+           "r": mus("red")}, k)
+    for r in range(rows - 1, -1, -1):
+        y0 = back_tops[r]
+        for n in range(-1, width // (8 * k) + 2):
+            x0 = n * 8 * k + (r % 2) * 4 * k
+            m = _mix(seed, r * 64 + n, 7377)
+            col = mus(MARKET_COLS[m % len(MARKET_COLS)])
+            g = "@" if m & 16 else "*" if m & 32 else "&" if m & 64 else "o"
+            art = [" %s %s %s " % (g, g, g), "%s %s %s %s" % (g, g, g, g),
+                   " \\|||/ ", " \\___/ "]
+            paint = ["hhhhhhh", "hhhhhhh", " lllll ", " zzzzz "]
+            stamp(x0, y0, art, paint, {"h": leaf if g == "&" else col, "l": leaf,
+                                       "z": zinc}, k)
+    # The front row: what is for sale, a bucket each, the price in front.
+    for y in range(front_top + k, menu_y):
+        for x in range(width):                      # the quay, in front of it all
+            ch[y][x], co[y][x] = ((".", CURB) if _mix(x, y, 7379) % 9 == 0
+                                  else (" ", 0))
+    slot = width // len(MARKET_MENU)
+    for n, (name, price, cname, g) in enumerate(MARKET_MENU):
+        x0 = n * slot + slot // 2 - 11 * k // 2
+        crate = g == "o"
+        art = ["  %s %s %s %s  " % (g, g, g, g), " %s %s %s %s %s " % (g, g, g, g, g),
+               " %s %s %s %s %s " % (g, g, g, g, g),
+               " [=======] " if crate else "  \\|\\|/|/  ",
+               " [_______] " if crate else "  \\_____/  "]
+        paint = ["hhhhhhhhhhh"] * 3 + (["zzzzzzzzzzz"] * 2 if crate
+                                         else ["lllllllllll", "zzzzzzzzzzz"])
+        taken = sum(1 for b in visit["bunches"] if b == n)
+        if taken:                                   # gaps where she took from it
+            gap = min(8, taken * 2)
+            art[0] = art[0][:2] + " " * gap + art[0][2 + gap:]
+        stamp(x0, front_top, art, paint,
+              {"h": mus(cname), "l": leaf, "z": mus("brown") if crate else zinc}, k)
+        tag = " %d $%d " % (n + 1, price)
+        tx = max(0, n * slot + slot // 2 - len(tag) // 2)
+        for x in range(tx, min(width, tx + len(tag))):
+            ch[menu_y - 1][x], co[menu_y - 1][x] = " ", 0
+        _text(ch, co, menu_y - 1, tx, tag, SNOW)
+    # In your arms: what you have bought, once she has wrapped it.
+    held = visit["bunches"][:-1] if wrapping else visit["bunches"]
+    for q, b in enumerate(held):
+        art, paint = MARKET_BUNCH
+        g = MARKET_MENU[b][3]
+        bx, by = 1 + q * 8 * k, menu_y - 1 - len(art) * k
+        for y in range(max(0, by), menu_y - 1):
+            for x in range(max(0, bx), min(width, bx + len(art[0]) * k)):
+                ch[y][x], co[y][x] = " ", 0
+        stamp(bx, by,
+              [line.replace(".", g) for line in art], paint,
+              {"h": mus(MARKET_MENU[b][2]), "l": leaf, "p": mus("cream")}, k)
+    # The name over it all, and what was said.
+    if k > 1:
+        bw = blocks_width(st["name"], k - 1)
+        bx = max(1, (width - bw) // 2)
+        for y in range(0, min(height, 1 + 6 * (k - 1))):
+            for x in range(max(0, bx - 2 * k), min(width, bx + bw + 2 * k)):
+                ch[y][x], co[y][x] = " ", 0     # a clear board for the name
+        _blocks(ch, co, 1, bx, st["name"], GOLD, k - 1, k - 1)
+    else:
+        nm = "~ %s ~" % st["name"]
+        x0 = max(0, (width - len(nm)) // 2)
+        for x in range(max(0, x0 - 1), min(width, x0 + len(nm) + 1)):
+            ch[1][x], co[1][x] = " ", 0
+        _text(ch, co, 1, x0, nm, GOLD)
+    say = MARKET_WRAPPING if wrapping else visit["say"]
+    if say:
+        sy0 = max(roof_h + 2, fy - 2)
+        sx0 = max(1, width // 2 - len(say) // 2)
+        for x in range(max(0, sx0 - 1), min(width, sx0 + len(say) + 1)):
+            ch[sy0][x], co[sy0][x] = " ", 0
+        _text(ch, co, sy0, sx0, say[:width - 2], BULB)
+    for y in (menu_y, menu_y + 1):
+        for x in range(width):
+            ch[y][x], co[y][x] = " ", 0
+    menu = "   ".join("%d %s $%d" % (n + 1, name.lower(), p)
+                      for n, (name, p, _, _) in enumerate(MARKET_MENU))
+    if len(menu) > width:
+        menu = menu.replace(" tulpen", "")
     _text(ch, co, menu_y, max(0, (width - len(menu)) // 2), menu[:width], HUD)
     return ch, co
 
@@ -34039,6 +34490,10 @@ def venue_at(x, z):
         dx, dz = cafe_door(cf)
         if (dx - x) ** 2 + (dz - z) ** 2 < CASINO_REACH ** 2:
             return "cafe", cf
+    for st in near_stalls(x, z, 10.0):
+        dx, dz = st["door"]                     # at the quay's edge in front of it
+        if (dx - x) ** 2 + (dz - z) ** 2 < MARKET_REACH ** 2:
+            return "bloem", st
     for tl in near_tellers(x, z, 12.0):
         # Sat down at her table: walked up to from the street side of it.
         dx, dz = teller_spot(tl, FORTUNE_OUT + 1.2)
@@ -35995,7 +36450,7 @@ CHEAT_HIDDEN = [
     (".", "a flight", "flight"), ("z", "the museum", "museum"),
     ("Q", "the aquarium", "aquarium"), ("U", "the stadium", "stadium"),
     ("R", "a splashdown", "splashdown"), ("C", "the canals", "canals"),
-    ("B", "a brown cafe", "cafe"),
+    ("B", "a brown cafe", "cafe"), ("Y", "the flower market", "bloem"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -37063,6 +37518,8 @@ def find_place(x, z, kind):
         return _canal_spot(x, z)
     if kind == "cafe":
         return _cafe_spot(x, z)
+    if kind == "bloem":
+        return _market_spot(x, z)
     if kind == "splashdown":
         h = recovery_harbour(x, z) if COAST else None
         if h is None:
@@ -54755,6 +55212,7 @@ def main(stdscr):
     vendor = None               # the vending machine whose glass you are at
     tiki = None                 # sat at a beach bar: your tab, for this visit
     kroeg = None                # and at a brown cafe's table by the window
+    bloem = None                # and at a flower stall's counter on the canal
     glide = [0.0, 0.0]          # how you are going across the ice, when you are on it
     on_ice = False
     shopping = None             # in a corner store: what is in your bag, this visit
@@ -55788,6 +56246,11 @@ def main(stdscr):
                 said = cafe_order(kroeg, key - ord("1"), wallet, now)
                 if said:
                     note, note_at = said, now
+            elif (bloem is not None and venue is not None
+                  and ord("1") <= key < ord("1") + len(MARKET_MENU)):
+                said = market_buy(bloem, key - ord("1"), wallet, now)
+                if said:
+                    note, note_at = said, now
             elif (tiki is not None and venue is not None
                   and ord("1") <= key < ord("1") + len(TIKI_DRINKS)):
                 said = tiki_order(tiki, key - ord("1"), wallet, now)
@@ -55795,7 +56258,7 @@ def main(stdscr):
                     note, note_at = said, now
             elif ((wheel is not None or at_arcade or at_bar is not None or at_bowl
                    or at_kara or at_golf or at_pool or tiki is not None or at_mission
-                   or kroeg is not None
+                   or kroeg is not None or bloem is not None
                    or at_stadium
                    or shopping is not None or told is not None)
                   and key in (ord("z"), ord("Z"))):
@@ -56646,6 +57109,10 @@ def main(stdscr):
             kroeg = None                # up from the table: a new mat next time
         elif kroeg is None or kroeg["seed"] != venue[1]["seed"]:
             kroeg = new_cafe_visit(venue[1], now)
+        if venue is None or venue[0] != "bloem":
+            bloem = None                # away from the stall: empty arms next time
+        elif bloem is None or bloem["seed"] != venue[1]["seed"]:
+            bloem = new_market_visit(venue[1], now)
         # Paying for what you came in for, once a visit: a seat at the
         # pictures, the club's cover, the bowl, the coffee.
         here = None
@@ -56962,6 +57429,10 @@ def main(stdscr):
             ch, co = render_cafe(venue[1], kroeg, width, height, now,
                                  big_scale(width, height))
             hud = CAFE_HUD % venue[1]["name"].title()
+        elif venue is not None and venue[0] == "bloem" and bloem is not None:
+            ch, co = render_market(venue[1], bloem, width, height, now,
+                                   big_scale(width, height))
+            hud = MARKET_HUD % venue[1]["name"].title()
         elif venue is not None and venue[0] == "beachbar" and tiki is not None:
             ch, co = render_tiki(venue[1], tiki, width, height, now)
             hud = TIKI_HUD % (TIKI_NAMES[venue[1]["seed"] % len(TIKI_NAMES)].lower(),

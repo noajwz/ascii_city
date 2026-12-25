@@ -208,7 +208,7 @@ for _, name, kind in ac.CHEAT_PLACES + ac.CHEAT_HIDDEN:
     if kind in ("inside", "clubdoor", "club", "ramen", "tower", "escape", "cinema",
                 "diner", "billboard", "highway", "arcade", "claw", "roofparty",
                 "exchange", "metro", "bar", "lowroof", "bowling", "lair", "pilot",
-                "karaoke", "minigolf", "heli", "cafe"):
+                "karaoke", "minigolf", "heli", "cafe", "bloem"):
         # These are meant to put you nose to the door - and a club fronts an
         # alley on purpose, so there is nowhere to stand back to.
         continue
@@ -7344,8 +7344,117 @@ iv2_ = ac.new_cafe_visit(cf_, 700.0)
 ich_ = "\n".join("".join(r_) for r_ in ac.render_cafe(cf_, iv2_, 160, 45, 700.0)[0])
 check("and in the brown cafe they know: the ice is in",
       iv2_["say"] == ac.CAFE_ICE and ac.CAFE_ICE in ich_)
+mk_ice_ = ac.new_market_visit({"seed": 5}, 700.0)["say"]
+check("and so does the florist", mk_ice_ == ac.MARKET_ICE)
 while ac._weather_i != wi_:
     ac.cycle_weather()
+
+# The flower market: one canal in each quarter, a row of stalls along a quay.
+mks_, mk_bad_ = 0, []
+for k_ in range(-12, 12):
+    home_ = ac.canal_home(k_ * ac.CANAL_GAP + ac.CANAL_GAP // 2)
+    if home_ is None:
+        continue
+    rows_ = [r_ for c_ in ac.canals_about(home_[0] * ac.CELL, 0.0, 10.0)
+             for r_ in [ac.canal_market(c_[4])] if r_]
+    if len(rows_) != 1:
+        mk_bad_.append("%d markets in quarter %d" % (len(rows_), k_))
+        continue
+    mks_ += 1
+    row_ = rows_[0]
+    cf_m_ = ac.canal_cafe(row_[0]["i0"])
+    if len(row_) < 2 or (cf_m_ is not None
+                         and (cf_m_["f"] == 1) == (row_[0]["side"] == 0)):
+        mk_bad_.append("quarter %d: %d stalls, by the cafe" % (k_, len(row_)))
+    for a_, b_ in zip(row_, row_[1:]):
+        if b_["z0"] < a_["z1"]:
+            mk_bad_.append("stalls on top of each other")
+    for st_ in row_:
+        for z_ in (st_["z0"], (st_["z0"] + st_["z1"]) / 2, st_["z1"]):
+            i_, j_ = int(st_["x"] // ac.CELL), int(z_ // ac.CELL)
+            if not ac.canal_at(i_, j_) or ac._is_road(j_, ac.ZP, 137):
+                mk_bad_.append("a stall off the water, or under a bridge")
+check("a flower market in every canal quarter: a row of stalls on the water by a quay",
+      mks_ >= 10 and not mk_bad_, "%d; %s" % (mks_, mk_bad_[:3]))
+mk_sp_ = ac.find_place(x0, z0, "bloem")
+mk_st_ = min(ac.near_stalls(mk_sp_[0], mk_sp_[1], 10.0),
+             key=lambda s_: abs(s_["door"][1] - mk_sp_[1]))
+mk_row_ = ac.canal_market(mk_st_["i0"])
+mk_out_ = -1.0 if mk_st_["side"] == 0 else 1.0
+walked_ = [ac.venue_at(mk_st_["door"][0] + mk_out_ * 2.6, z_)
+           for z_ in [mk_row_[0]["z0"] + n_ * 0.5 for n_ in range(80)]
+           if z_ < mk_row_[-1]["z1"]]
+check("at the edge of the quay you are at a stall; the jump, and walking down the "
+      "middle of the quay past them, are not",
+      ac.venue_at(*mk_st_["door"]) == ("bloem", mk_st_)
+      and ac.venue_at(*mk_sp_[:2]) is None and ac.can_stand(*mk_sp_[:2])
+      and not any(walked_) and all(ac.venue_at(*s_["door"]) == ("bloem", s_)
+                                   for s_ in mk_row_))
+boats_ = []
+real_hb_ = ac.draw_houseboat
+ac.draw_houseboat = lambda ch, co, v, w, x, z0_, z1_, *a_: boats_.append((x, z0_, z1_))
+mk_calls_ = [0]
+real_dm_ = ac.draw_market
+ac.draw_market = lambda *a_: mk_calls_.__setitem__(0, mk_calls_[0] + 1) or real_dm_(*a_)
+mkg_ = ac.render_street(ac.View(*mk_sp_, 160, 45), 400.0)[0]
+ac.render_street(ac.View(mk_sp_[0], mk_row_[0]["z0"] - 20, 0.0, 160, 45), 400.0)
+ac.draw_houseboat, ac.draw_market = real_hb_, real_dm_
+mktxt_ = "\n".join("".join(r_) for r_ in mkg_)
+check("no houseboat moored where the stalls are",
+      boats_ and not any(abs(x_ - mk_st_["x"]) < 2.0 and z0_ < mk_row_[-1]["z1"]
+                         and z1_ > mk_row_[0]["z0"] for x_, z0_, z1_ in boats_))
+check("from the quay: the stalls, and the name of the one in front over it",
+      mk_calls_[0] >= 2 and mk_st_["name"] in mktxt_)
+mkg_ = ac.render_street(ac.View(*mk_sp_, 160, 45), 400.0)[0]
+for c_ in (ac._cache, ac._open_cache, ac._lots, ac._market_cache, ac._cafe_cache):
+    c_.clear()
+check("and it is the same picture again with every cache cleared",
+      ac.render_street(ac.View(*mk_sp_, 160, 45), 400.0)[0] == mkg_)
+mk_w_ = ac.Wallet(100)
+mk_v_ = ac.new_market_visit(mk_st_, 500.0)
+said_ = ac.market_buy(mk_v_, 0, mk_w_, 500.0)
+again_ = ac.market_buy(mk_v_, 1, mk_w_, 500.5)
+check("a number buys a bunch: paid for, wrapped, and one at a time",
+      said_ is None and mk_w_.money == 95 and mk_v_["bunches"] == [0]
+      and again_ and mk_w_.money == 95)
+for n_ in range(ac.MARKET_ARMS + 2):
+    ac.market_buy(mk_v_, 5, mk_w_, 510.0 + n_ * 5.0)
+check("and you can carry so many, and no more",
+      len(mk_v_["bunches"]) == ac.MARKET_ARMS
+      and mk_w_.money == 95 - 3 * (ac.MARKET_ARMS - 1)
+      and ac.market_buy(mk_v_, 2, mk_w_, 600.0) == ac.MARKET_FULL)
+check("and with no money, it says what they cost",
+      ac.market_buy(ac.new_market_visit(mk_st_, 0.0), 0, ac.Wallet(0), 600.0)
+      == "rode tulpen are $5")
+mksmall_ = "\n".join("".join(r_) for r_ in
+                     ac.render_market(mk_st_, mk_v_, 160, 45, 560.0)[0])
+mkwrap_ = "\n".join("".join(r_) for r_ in
+                    ac.render_market(mk_st_, dict(mk_v_, t=559.5), 160, 45, 560.0)[0])
+check("at the stall: the name, the menu, the prices on the buckets, her wrapping",
+      ("~ %s ~" % mk_st_["name"]) in mksmall_ and "1 rode tulpen $5" in mksmall_
+      and "6 $3" in mksmall_ and ac.MARKET_WRAPPING in mkwrap_
+      and ac.MARKET_WRAPPING not in mksmall_
+      and "rode $5" in "\n".join("".join(r_) for r_ in
+                                 ac.render_market(mk_st_, mk_v_, 80, 24, 560.0)[0]))
+mkdraw_ = 0
+for w_, h_ in ((40, 16), (60, 20), (80, 24), (100, 30), (120, 36), (299, 87),
+               (300, 90), (333, 101), (451, 133)):
+    for t_ in (560.0, 561.3, 562.9):
+        for b_ in ([], [0], [1, 4, 5], [3] * ac.MARKET_ARMS):
+            vv_ = dict(mk_v_, bunches=b_, t=560.0 if b_ == [0] else None)
+            g_, c_ = ac.render_market(mk_st_, vv_, w_, h_, t_, ac.big_scale(w_, h_))
+            mkdraw_ += len(g_) == h_ and all(len(r_) == w_ for r_ in g_)
+check("and it draws at every size, whatever is in your arms, small and big",
+      mkdraw_ == 9 * 3 * 4, str(mkdraw_))
+mkbig_ = "\n".join("".join(r_) for r_ in ac.render_market(
+    mk_st_, mk_v_, 300, 90, 560.0, ac.big_scale(300, 90))[0])
+ac._big_screens[0] = False
+mkoff_ = "\n".join("".join(r_) for r_ in ac.render_market(
+    mk_st_, mk_v_, 300, 90, 560.0, ac.big_scale(300, 90))[0])
+ac._big_screens[0] = True
+check("big (the flower stall): the name in block letters; z gives the small one back",
+      ("~ %s ~" % mk_st_["name"]) not in mkbig_
+      and ("~ %s ~" % mk_st_["name"]) in mkoff_)
 
 # --- what hides behind a building, up high ------------------------------------------
 # A low building near you, rows 20 to 29, and a tall one behind it showing over

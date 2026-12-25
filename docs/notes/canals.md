@@ -1,4 +1,4 @@
-# The canal quarter, its brown cafés, and the ice
+# The canal quarter, its brown cafés, the ice, and the flower market
 
 Asked for on 2026-12-22, picked from a list of new parts of town ("The canal quarters sound
 very cool"). A quarter of canals, quays, little bridges and tall narrow gabled houses on the far
@@ -146,3 +146,42 @@ moving, and the skaters and you stay off it.
   skaters going past both ways (`CAFE_SKATE`, in `cafe_outside()`).
 
 Cost: nothing when it is not frozen; 0.5 ms a frame in the quarter when it is (300x90).
+
+
+## The flower market
+
+Asked for on 2026-12-25 ("the flower-market"), the third of the three. **One canal in each
+quarter** has one (`canal_market()`, cached per canal: the canal by the quarter's hash), on the
+quay across the water from its brown café, in the longest stretch between two bridges: a row of
+up to `MARKET_MOST` stalls `MARKET_STALL_L` long, moored on the water against the quay. No
+houseboat moors where they are.
+
+- **From outside** (`draw_market()`, from `draw_canal_things()`): each stall a green barge with
+  a glasshouse on it - its white frame, a pitched roof of panes in the pale `ice` colour (snow on
+  it when the snow lies), a light every 1.3 along the eaves (out in a blackout) - and three tiers
+  of buckets down its front, a colour a bucket, with more buckets out on the quay in front (taken
+  in when the snow lies), a gap left at the middle where you walk up. All world points, like the
+  houseboats, so it holds together from along the quay and from across the water. **The points
+  get closer together the nearer the stall** (by its distance, `d`): at the old fixed spacing a
+  stall seen from the quay in front of it was a few specks across the whole screen. The name of
+  the nearest stall goes over its eaves in screen space, spaces and all, so nothing shows
+  between the words; only the nearest, because from along the quay six names overlapped.
+- **Walked up to** (`venue_at()`: within `MARKET_REACH` of the quay's edge in front of a stall,
+  `"door"`). That is the half of the quay by the water: walking down the middle of it past the
+  row does not take you in - a check walks it - and the hurry rule applies as at any door.
+- **At the counter** (`render_market()`): the glass roof, the name on its board, the lights and
+  what hangs from the frame (nets of bulbs, dried flowers upside down), the canal and the houses
+  over the way through the back of it (`cafe_outside()`, the café's own view, skaters and all
+  when it is frozen - `window_skaters()` is shared), the florist, rows of buckets to the front
+  row of six - what is for sale, its price on the quay in front of each - and the bunches you
+  have bought in your arms. **1-6 buys** (`market_buy()`): she wraps it (`MARKET_WRAP`, her
+  face and hands change), it is in your arms, `MARKET_ARMS` at most; your arms are empty again
+  next visit. At 80 columns the menu drops "tulpen". Big windows: the name in block letters on
+  a clear board, the drawings `k` times over; `z` as everywhere.
+- Ctrl-a `Y` for the checks (`&`, the first pick, is the panel's blackout key, and the panel
+  is asked first).
+
+Cost: nothing away from it. Walking along the quay past the stalls at 300x90, 23.4 ms a frame
+against 21.3 before.
+
+The skaters keep to the middle of the ice now, clear of the boats and stalls along each side.

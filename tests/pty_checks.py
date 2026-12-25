@@ -668,6 +668,20 @@ def cases(run, report):
         print("    not in the cafe, or no beer, or not out again")
         bc_ok = False
     ok &= bc_ok
+    # The flower market: ctrl-a Y stands you on the quay facing a stall; a step
+    # to the edge is its counter, 1 buys a bunch she wraps, x is out again.
+    fm_st, fm_out = run([(F1, .5), (b"\x01Y", 2.0), (b"w", .6), (b"w", .8),
+                         (b"1", 3.5), (b"x", 1.5)], cols=160, rows=45)
+    fm_plain = ANSI.sub(b"", fm_out).decode("utf-8", "replace")
+    fm_ok = report("the flower market: up to a stall, a bunch, out again", fm_st,
+                   fm_out)
+    if fm_ok and fm_out and not ("flowers on the canal" in fm_plain
+                                 and "1 rode tulpen $5" in fm_plain
+                                 and "she wraps them" in fm_plain
+                                 and "you step back out" in fm_plain):
+        print("    not at the stall, or no flowers, or not out again")
+        fm_ok = False
+    ok &= fm_ok
     # The canals frozen: snow from the panel (w six times round to it), ctrl-a C
     # to a quay, a sidestep or two off it onto the ice, and a push down it.
     fz_st, fz_out = run([(F1, .5)] + [(b"w", .25)] * 6 + [(b"\x01C", 2.0)]
