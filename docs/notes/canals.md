@@ -1,4 +1,4 @@
-# The canal quarter, and its brown cafés
+# The canal quarter, its brown cafés, and the ice
 
 Asked for on 2026-12-22, picked from a list of new parts of town ("The canal quarters sound
 very cool"). A quarter of canals, quays, little bridges and tall narrow gabled houses on the far
@@ -113,3 +113,36 @@ other avenue; water into the river; the quays and their houses; a bridge at ever
 the way across goes over one; no car in a canal; the river's bridges; the gables; what you see
 from the quay; the same picture with the caches cleared; the taxi. A pty case jumps there and
 walks.
+
+
+## The canals frozen
+
+Asked for on 2026-12-25: "Frozen Canals with skaters during when it snows". **How frozen**
+(`canal_ice()`) follows the snow lying (`snow_cover()`): the ice comes from `CANAL_ICE_FROM`
+(0.35) to `CANAL_ICE_FULL` (0.75) of a full cover, and goes the same way as it melts, so it is
+there while it snows and for a minute or two after. With the weather held on snow (the panel's
+`w`, six times round) it is frozen at once - the way to see it. The river never freezes: it is
+moving, and the skaters and you stay off it.
+
+- **The ice** (in `draw_ground()`, from `CANAL_ICE_SEEN`): a canal cell that is not a bridge is
+  drawn as grey ice - scratches along it in the museum's pale `ice` colour, snow blown across it,
+  the lamps lying on it still - instead of moving water, and it is not put in `v.water`, so no
+  rippling reflections. `frozen` is worked out once a cell, with the rest of `ground_cell()`'s
+  answers, and only when `v.ice` says to.
+- **The houseboats** are frozen in (no bob) with snow on their cabin roofs.
+- **Skaters** (`skaters_on()`, `draw_skaters()`, from `SKATE_ON`): up to `SKATERS` a canal, up
+  and down its length and back at a pace each, swaying stride to stride, hands behind their
+  backs, coats in colour - kept `za + 2` to `zb - 6`, so never out onto the open river. Each
+  canal has a **koek-en-zopie** stall on the ice a little short of half way (`KOEK_STALL`), a lamp
+  on it, steam off it, and its sign in screen space like the shop signs: as part of the sprite
+  the letters stretched into ZZZZOOOO up close.
+- **You can skate.** On a frozen canal (`skate_` in `main()`), `can_skate()` lets you onto the
+  ice - every side of you dry or a canal's ice - where `can_stand()` would not; only you, so the
+  cars (`near_cars()` asks `dry_at()`) and the walkers keep off it as before. On the ice you
+  glide: a push takes you up to `SKATE_FAST` times walking pace (`SKATE_PUSH`), let go and you
+  carry on, slowing (`SKATE_GLIDE`); run into the quay or the edge of the river and that way
+  stops. "on the ice - push with w, and let go to glide" as you step on.
+- **The brown café knows**: "The ice is in!" when you sit down, and the window shows the ice and
+  skaters going past both ways (`CAFE_SKATE`, in `cafe_outside()`).
+
+Cost: nothing when it is not frozen; 0.5 ms a frame in the quarter when it is (300x90).

@@ -668,6 +668,17 @@ def cases(run, report):
         print("    not in the cafe, or no beer, or not out again")
         bc_ok = False
     ok &= bc_ok
+    # The canals frozen: snow from the panel (w six times round to it), ctrl-a C
+    # to a quay, a sidestep or two off it onto the ice, and a push down it.
+    fz_st, fz_out = run([(F1, .5)] + [(b"w", .25)] * 6 + [(b"\x01C", 2.0)]
+                        + [(b".", .15)] * 10 + [(b"", 1.0)] + [(b"w", .2)] * 5
+                        + [(b"", 2.0)], cols=160, rows=45)
+    fz_plain = ANSI.sub(b"", fz_out).decode("utf-8", "replace")
+    fz_ok = report("the canals frozen: off the quay, skating", fz_st, fz_out)
+    if fz_ok and fz_out and "on the ice" not in fz_plain:
+        print("    never got onto the ice")
+        fz_ok = False
+    ok &= fz_ok
     # Splashdown: ctrl-a R puts you in the sea off a harbour, as a flight home
     # does; the Cap'n on the radio, the porthole and back, and x twice to be
     # towed straight in, onto the quay.

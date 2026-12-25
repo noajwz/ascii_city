@@ -7294,9 +7294,58 @@ ac._big_screens[0] = False
 coff_ = "\n".join("".join(r_) for r_ in ac.render_cafe(cf_, cafe_v_, 300, 90, 560.0,
                                                         ac.big_scale(300, 90))[0])
 ac._big_screens[0] = True
-check("big: the name in block letters; z gives the small one back",
+check("big (the cafe): the name in block letters; z gives the small one back",
       ac.big_scale(300, 90) == 2 and ("~ %s ~" % cf_["name"]) not in cbig_
       and ("~ %s ~" % cf_["name"]) in coff_ and cbig_.count("#") > coff_.count("#"))
+
+# The canals frozen: once the snow has lain a while, skaters on the ice - and you.
+wi_ = ac._weather_i
+while ac.weather_name() != "dry":
+    ac.cycle_weather()
+dry_ice_ = ac.canal_ice(700.0)
+ndry_ = ac.View(*csp_, 160, 45)
+ac.render_street(ndry_, 700.0)
+while ac.weather_name() != "snow":
+    ac.cycle_weather()
+check("the canals freeze when the snow is lying, and not otherwise",
+      dry_ice_ == 0.0 and ac.canal_ice(700.0) == 1.0)
+sk_ = [0]
+real_sk_ = ac.draw_skaters
+ac.draw_skaters = lambda *a_: sk_.__setitem__(0, sk_[0] + 1) or real_sk_(*a_)
+iv_ = ac.View(*csp_, 160, 45)
+ig_ = ac.render_street(iv_, 700.0)[0]
+ac.draw_skaters = real_sk_
+check("from the quay: the ice, still - nothing on it moving like water - and skaters",
+      sk_[0] >= 1 and len(iv_.water) < len(ndry_.water) / 2,
+      "%d water cells, %d dry" % (len(iv_.water), len(ndry_.water)))
+on_canal_ = True
+for t_ in range(0, 600, 7):
+    for x_, z_, _, _ in ac.skaters_on(xa_, xb_, za_, zb_, i0_, float(t_), 1.0):
+        i_, j_ = int(x_ // ac.CELL), int(z_ // ac.CELL)
+        on_canal_ &= ac.canal_at(i_, j_) and not ac.river_at(i_, j_)
+check("they go up and down the canal, and never out onto the river, which is open",
+      on_canal_ and len(ac.skaters_on(xa_, xb_, za_, zb_, i0_, 9.0, 1.0)) >= 5
+      and not ac.skaters_on(xa_, xb_, za_, zb_, i0_, 9.0, 0.6))
+mx_ = (xa_ + xb_) / 2
+rv_ = next(z_ for z_ in [zb_ + k_ * 0.5 for k_ in range(80)]
+           if ac.river_at(int(mx_ // ac.CELL), int(z_ // ac.CELL))
+           and ac.river_at(int(mx_ // ac.CELL), int((z_ + 6) // ac.CELL)))
+check("you can skate on a canal's ice, not on the river; the cars still keep off it",
+      ac.can_skate(mx_, (za_ + zb_) / 2) and not ac.can_stand(mx_, (za_ + zb_) / 2)
+      and not ac.can_skate(mx_, rv_ + 3.0)
+      and not any(not ac.dry_at(c_[1], c_[2]) for n_ in range(20)
+                  for c_ in ac.near_cars(ac.View(csp_[0], csp_[1] + n_ * 4.0, 0.0,
+                                                 160, 45), 400.0 + n_)))
+for c_ in (ac._cache, ac._open_cache, ac._lots, ac._ground_cache):
+    c_.clear()
+check("and the frozen canal is the same picture again with every cache cleared",
+      ac.render_street(ac.View(*csp_, 160, 45), 700.0)[0] == ig_)
+iv2_ = ac.new_cafe_visit(cf_, 700.0)
+ich_ = "\n".join("".join(r_) for r_ in ac.render_cafe(cf_, iv2_, 160, 45, 700.0)[0])
+check("and in the brown cafe they know: the ice is in",
+      iv2_["say"] == ac.CAFE_ICE and ac.CAFE_ICE in ich_)
+while ac._weather_i != wi_:
+    ac.cycle_weather()
 
 # --- what hides behind a building, up high ------------------------------------------
 # A low building near you, rows 20 to 29, and a tall one behind it showing over

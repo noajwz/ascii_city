@@ -2145,6 +2145,8 @@ def draw_canal_things(ch, co, v, walls, now, wet):
         draw_canal_bridges(ch, co, v, walls, xa, xb, za, zb, now, wet)
         draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet)
         draw_canal_lamps(ch, co, v, walls, xa, xb, za, zb, i0, now, wet)
+        if v.ice >= SKATE_ON:
+            draw_skaters(ch, co, v, walls, xa, xb, za, zb, i0, now)
 
 
 def draw_canal_bridges(ch, co, v, walls, xa, xb, za, zb, now, wet):
@@ -2214,7 +2216,8 @@ def draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
 
 def draw_houseboat(ch, co, v, walls, x, z0, z1, m, now, wet):
     hull = (WOOD, BARK, ROU_BLACK)[m % 3]
-    bob = 0.06 * math.sin(now * 0.9 + z0)
+    bob = 0.0 if v.ice >= CANAL_ICE_SEEN else 0.06 * math.sin(now * 0.9 + z0)
+    roof = SNOW if v.cover > 0.3 else CONCRETE      # and the snow on her roof
     z = z0
     while z <= z1:
         put_point(ch, co, v, walls, x - 1.0, 0.35 + bob, z, "=", hull)
@@ -2231,7 +2234,7 @@ def draw_houseboat(ch, co, v, walls, x, z0, z1, m, now, wet):
         for dx in (-0.85, 0.85):
             put_point(ch, co, v, walls, x + dx, 1.05 + bob, z,
                       "#" if lit and n % 3 else "|", BULB if lit and n % 3 else hull)
-            put_point(ch, co, v, walls, x + dx, 1.75 + bob, z, "_", CONCRETE)
+            put_point(ch, co, v, walls, x + dx, 1.75 + bob, z, "_", roof)
         z += 0.5
         n += 1
     for zz in (c0, c1):
@@ -2274,6 +2277,123 @@ def draw_canal_lamps(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
                               z + ((q >> 10) % 21 - 10) / 6.0,
                               "%&@"[(q >> 15) % 3], GRASS if q & 1 else BARK)
             z += CANAL_TREE
+
+
+# --- the canals frozen ---------------------------------------------------------
+# Asked for on 2026-12-25: "Frozen Canals with skaters during when it snows".
+# Once the snow has been lying a while the canals freeze - grey ice scored by
+# skates, the snow blown across it, the lamps lying on it dull and still - and
+# thaw again as it melts. The river does not: it is moving. On the ice, skaters
+# going up and down each canal in long strides, hands behind their backs, a
+# koek-en-zopie stall on it selling something hot, and you, if you step off
+# the quay: on the ice you glide. Only you - the cars and the walkers keep off
+# it, as they always have.
+CANAL_ICE_FROM = 0.35   # snow lying, 0..1, when the ice starts to come
+CANAL_ICE_FULL = 0.75   # and when it is through
+CANAL_ICE_SEEN = 0.5    # how frozen before it looks like ice and not water
+SKATE_ON = 0.8          # and before anyone is out on it, you included
+SKATERS = 9             # on a canal, at the most
+SKATE_REACH = 110.0     # how far off they are drawn
+SKATE_GLIDE = 0.35      # how quickly a glide dies away, with nothing pushing
+SKATE_PUSH = 1.6        # and how quickly a push takes you up to speed
+SKATE_FAST = 1.3        # how much quicker than walking a skater goes
+SKATE_COATS = ("red", "royal", "orange", "cream", "green", "wine", "sky")
+SKATE_A = [
+    "   ,-.  ",
+    "   (_)  ",
+    "  -/#\\- ",
+    "   |#|  ",
+    "   | \\  ",
+    "  _|  \\_",
+]
+SKATE_B = [
+    "  ,-.   ",
+    "  (_)   ",
+    " -/#\\-  ",
+    "  |#|   ",
+    "  / |   ",
+    "_/  |_  ",
+]
+KOEK_STALL = [
+    " .^^^^^^. ",
+    "/________\\",
+    "|  ~~~~  |",
+    "|_o____o_|",
+]
+KOEK_SIGN = "KOEK & ZOPIE"
+
+
+def canal_ice(now):
+    """How frozen the canals are, 0..1: it follows the snow lying, coming
+    once there has been enough of it and going as it melts."""
+    cover = snow_cover(now)
+    return max(0.0, min(1.0, (cover - CANAL_ICE_FROM)
+                        / (CANAL_ICE_FULL - CANAL_ICE_FROM)))
+
+
+def _canal_cell(x, z):
+    """Is this a canal's ice, and not a bridge over it."""
+    j = int(z / CELL + BIG) - BIG
+    return canal_at(int(x / CELL + BIG) - BIG, j) and not _is_road(j, ZP, 137)
+
+
+def can_skate(x, z):
+    """Could you stand here with the canals frozen: every side of you on dry
+    ground or on a canal's ice."""
+    return all(dry_at(px, pz) or _canal_cell(px, pz)
+               for px, pz in ((x - BODY, z), (x + BODY, z), (x, z - BODY),
+                              (x, z + BODY)))
+
+
+def skaters_on(xa, xb, za, zb, i0, now, ice):
+    """(x, z, stride, coat) of each skater on this canal now: up and down its
+    length and back, each at a pace of their own, swaying from one stride to
+    the next - never out onto the river, which is not frozen."""
+    lo, hi = za + 2.0, zb - 6.0
+    run = hi - lo
+    if run < 10.0 or ice < SKATE_ON:
+        return []
+    out = []
+    n = int(SKATERS * min(1.0, 0.4 + (ice - SKATE_ON) / (1.0 - SKATE_ON)))
+    for k in range(n):
+        m = _mix(i0, k, 7355)
+        speed = 3.0 + (m % 100) / 100.0 * 3.5
+        p = (now * speed + (m >> 7) % 997) % (2.0 * run)
+        z = lo + (p if p < run else 2.0 * run - p)
+        lane = xa + 0.9 + ((m >> 17) % 100) / 100.0 * max(0.1, xb - xa - 1.8)
+        x = lane + 0.35 * math.sin(now * 2.4 + k)
+        out.append((x, z, int(now * 1.2 + k * 0.5) % 2,
+                    SKATE_COATS[(m >> 24) % len(SKATE_COATS)]))
+    return out
+
+
+def draw_skaters(ch, co, v, walls, xa, xb, za, zb, i0, now):
+    """The skaters on a frozen canal, farthest first, and the stall."""
+    zs = za + (zb - za) * 0.45
+    if _is_road(int(zs // CELL), ZP, 137):
+        zs += CELL * 1.5                    # not under a bridge
+    if abs(zs - v.z) < SKATE_REACH and abs(xa - v.x) < SKATE_REACH:
+        sx_ = xa + 1.3
+        blit_sprite(ch, co, v, walls, KOEK_STALL, sx_, zs, 0.0, 2.4, 2.6,
+                    mus("orange"))
+        put_lit(ch, co, v, walls, sx_, 2.7, zs, "o", BULB, 0.4, now)
+        pr = v.project(sx_, 3.0, zs)
+        if pr is not None and pr[2] < 45.0:
+            x0 = int(round(pr[0])) - len(KOEK_SIGN) // 2
+            for k, c in enumerate(KOEK_SIGN):
+                if c != " ":
+                    put_cell(ch, co, v, walls, x0 + k, int(round(pr[1])), pr[2], c,
+                             GOLD)
+        for k in range(3):                  # something hot, steaming
+            if _mix(k, int(now * 2.0), i0) % 3:
+                put_point(ch, co, v, walls, sx_ + 0.3 * k, 3.1 + 0.5 * k, zs,
+                          "." if k else ":", SMOKE)
+    people = [(-((x - v.x) ** 2 + (z - v.z) ** 2), x, z, st, coat)
+              for x, z, st, coat in skaters_on(xa, xb, za, zb, i0, now, v.ice)
+              if abs(z - v.z) < SKATE_REACH and abs(x - v.x) < SKATE_REACH]
+    for _, x, z, stride, coat in sorted(people):
+        blit_sprite(ch, co, v, walls, SKATE_A if stride else SKATE_B, x, z, 0.0,
+                    SMOKER_H, SMOKER_W * 1.6, mus(coat))
 
 
 def _canal_spot(x, z):
@@ -2324,6 +2444,8 @@ CAFE_HELLO = ["Goedenavond. Sit by the window, the boats go by.",
               "Evening. Anywhere you like. Not the stool at the end, that's Henk's.",
               "Ah. A new face. Sit, sit. The candle's free."]
 CAFE_SNOWING = "Snowing! Come in. Shut the door, the cat hates a draught."
+CAFE_ICE = "The ice is in! Half the city's out on the canals. Warm up, sit."
+CAFE_SKATE = ([" o ", "/|-", " |\\", "/ \\"], [" o ", "-|\\", "/| ", "/ \\"])
 CAFE_POURING = {"beer": "* the tap hisses; he skims the foam off flat *",
                 "jenever": "* he fills it to the brim, and a little over *",
                 "kopstoot": "* a beer, and a jenever to the brim beside it *",
@@ -2619,7 +2741,8 @@ def draw_cafe_front(ch, co, v, walls, cf, world, now, wet):
 def new_cafe_visit(cf, now):
     """Sat down at the table by the window: what you have had, and what was
     said."""
-    hello = (CAFE_SNOWING if snowfall(now) > 0.0
+    hello = (CAFE_ICE if canal_ice(now) >= SKATE_ON
+             else CAFE_SNOWING if snowfall(now) > 0.0
              else CAFE_HELLO[(cf["seed"] + int(now / 600.0)) % len(CAFE_HELLO)])
     return {"seed": cf["seed"], "since": now, "t": None, "item": None, "rounds": 0,
             "say": hello}
@@ -2791,7 +2914,7 @@ def _cafe_room(width, height):
     return _cafe_rooms[key]
 
 
-def cafe_outside(pz, py, x, y, now, seed, wet, snow):
+def cafe_outside(pz, py, x, y, now, seed, wet, snow, ice=0.0, skaters=()):
     """One cell of what is through the window, by where on the glass it is:
     the canal under it, the quay over the way and its houses with their
     gables, their lamps, a houseboat moored there, the sky - and on the
@@ -2809,6 +2932,21 @@ def cafe_outside(pz, py, x, y, now, seed, wet, snow):
             return "=", mus("brown")
         lit = _mix(int(pz * 9.0), 0, seed) % 3
         return ("#", mus("amber")) if lit and int(pz * 9.0) % 2 else ("|", mus("brown"))
+    for p0, foot, art, coat in skaters:
+        u_, w_ = (pz - p0) / 0.15, (py - foot) / 0.3
+        if 0.0 <= u_ < 1.0 and 0.0 <= w_ < 1.0:
+            c_ = art[3 - int(w_ * 4.0)][int(u_ * 3.0)]
+            if c_ != " ":
+                return c_, coat
+    if py < edge - 0.03 and ice >= CANAL_ICE_SEEN:
+        # Frozen: grey ice, scored, the lamps on it still.
+        h = _mix(int(pz * 6.0), int(py * 40.0), 7347)
+        for lp in lamps:
+            if abs(pz - lp) < 0.08 + (edge - py) * 0.08 and h % 3 == 0:
+                return ".", mus("amber")
+        if h % 6 == 0:
+            return ("-" if h & 8 else "_"), mus("ice")
+        return ("'", SNOW) if h % 17 == 1 else (" ", 0)
     if py < edge - 0.03:
         h = _mix(int(pz * 10.0) - int(now * 2.0), int(py * 30.0), 7341)
         for lp in lamps:
@@ -2868,12 +3006,24 @@ def render_cafe(cf, visit, width, height, now, k=1):
     room, cx, vy, f, eye = _cafe_room(width, height)
     wet, snow = rain_intensity(now), snowfall(now)
     seed = cf["seed"]
+    ice = canal_ice(now)
+    skaters = []
+    if ice >= SKATE_ON:
+        # Going past the window on the ice, both ways.
+        for n in range(5):
+            m = _mix(n, seed, 7349)
+            p = (now * (0.25 + (m % 40) / 100.0) + (m >> 8) % 97) % 18.0
+            p0 = (p if p < 9.0 else 18.0 - p) - 1.0
+            skaters.append((p0, 1.3 - 0.08 - ((m >> 3) % 4) * 0.09,
+                            CAFE_SKATE[int(now * 1.3 + n) % 2],
+                            mus(SKATE_COATS[(m >> 5) % len(SKATE_COATS)])))
     for y in range(height):
         rr, chy, coy = room[y], ch[y], co[y]
         for x in range(width):
             g, c, at = rr[x]
             if at is not None:
-                chy[x], coy[x] = cafe_outside(at[0], at[1], x, y, now, seed, wet, snow)
+                chy[x], coy[x] = cafe_outside(at[0], at[1], x, y, now, seed, wet, snow,
+                                              ice, skaters)
             else:
                 chy[x], coy[x] = g, colours[c]
 
@@ -3007,8 +3157,10 @@ def render_cafe(cf, visit, width, height, now, k=1):
     say = CAFE_POURING.get(visit["item"], "") if pouring else visit["say"]
     say_y = t_top - 4 * k - 1
     if say:
-        _text(ch, co, max(1, say_y), max(1, width // 2 - len(say) // 2),
-              say[:width - 2], BULB)
+        sx0, sy0 = max(1, width // 2 - len(say) // 2), max(1, say_y)
+        for x in range(max(0, sx0 - 1), min(width, sx0 + len(say) + 1)):
+            ch[sy0][x], co[sy0][x] = " ", 0     # nothing showing between the words
+        _text(ch, co, sy0, sx0, say[:width - 2], BULB)
     for y in (menu_y, menu_y + 1):
         for x in range(width):
             ch[y][x], co[y][x] = " ", 0
@@ -5173,6 +5325,7 @@ class View:
         self.suburb = []        # the lawns and houses near enough to draw
         self.fog = False        # and is it a fog night
         self.cover = 0.0        # and how much is lying
+        self.ice = 0.0          # and how frozen the canals are
         self.flash = 0.0        # how bright the lightning is this instant
         self.crown = None       # the sky decks' weather light this instant
         self.bass = set()       # the lots by a club whose windows shake this instant
@@ -15433,6 +15586,8 @@ def draw_ground(ch, co, v, walls, glow, wet, now):
     # ground goes as far as the view does.
     far = GROUND_FAR if v.eye < 10.0 else v.reach
     bearings = None
+    ice_c = mus("ice")
+    frozen = False
 
     for y in range(v.horizon + 1, v.height):
         d = v.eye * v.fy / (y - v.horizon)
@@ -15471,6 +15626,8 @@ def draw_ground(ch, co, v, walls, glow, wet, now):
                  sub, quad, green, trail, fair, rock, tarmac, mh, apt, plot_, dirt,
                  weeds, hollow, lane, coast) = ground_cell(i, j)
                 hollow = hollow and v.hollow is not None
+                frozen = (wet_cell and v.ice >= CANAL_ICE_SEEN and not deck
+                          and canal_at(i, j))
             if solid:
                 continue
             if coast is not None:
@@ -15566,6 +15723,19 @@ def draw_ground(ch, co, v, walls, glow, wet, now):
                     glyph, attr = "=", CURB
                 elif _mix(int(x * 3.0), int(z * 3.0), 7) % 3 == 0:
                     glyph, attr = ".", CURB            # paving, not water
+                else:
+                    continue
+            elif frozen:
+                # A frozen canal: grey ice scored along its length by skates,
+                # the snow blown across it, and the lamps lying on it dull
+                # and still - nothing moving to break them up.
+                h = _mix(int(x * 1.5), int(z * 0.45), 7351)
+                if h % 7 == 0:
+                    glyph, attr = ("-" if h & 8 else "_"), ice_c
+                elif _mix(int(x * 3.0), int(z * 3.0), 7353) % 100 < v.cover * 18:
+                    glyph, attr = ("." if h & 16 else "'"), SNOW
+                elif g is not None and h % 5 == 1:
+                    glyph, attr = ".", g
                 else:
                     continue
             elif wet_cell:
@@ -30179,6 +30349,7 @@ def render_street(v, now):
     v.flash = lightning(now, wet)
     v.snow = snowfall(now)
     v.cover = snow_cover(now)
+    v.ice = canal_ice(now)
     v.dawn = dawn(now)
     v.ind_lamps = near_ind_lamps(v, 60.0) if v.eye < 10.0 else []
     v.suburb = near_suburb(v, 48.0) if v.eye < 10.0 else []
@@ -54584,6 +54755,8 @@ def main(stdscr):
     vendor = None               # the vending machine whose glass you are at
     tiki = None                 # sat at a beach bar: your tab, for this visit
     kroeg = None                # and at a brown cafe's table by the window
+    glide = [0.0, 0.0]          # how you are going across the ice, when you are on it
+    on_ice = False
     shopping = None             # in a corner store: what is in your bag, this visit
     told = None                 # at the fortune teller's table: this reading
     ride = None                 # up on the pier's wheel: {"pier", "t0"}
@@ -56287,15 +56460,34 @@ def main(stdscr):
         # you along it instead of stopping you dead.
         dx = math.sin(yaw) * fwd + math.cos(yaw) * side
         dz = math.cos(yaw) * fwd - math.sin(yaw) * side
+        # On a frozen canal you skate: a push takes you up to speed, and let
+        # go you glide on, slowing, the way you were going.
+        skate_ = (street and venue is None and not elsewhere() and tour is None
+                  and canal_ice(now) >= SKATE_ON)
+        was_ice_ = on_ice
+        on_ice = skate_ and _canal_cell(cam_x, cam_z)
+        if on_ice:
+            k_ = min(1.0, frame_time * (SKATE_PUSH if (fwd or side) else SKATE_GLIDE))
+            glide[0] += (dx * SKATE_FAST - glide[0]) * k_
+            glide[1] += (dz * SKATE_FAST - glide[1]) * k_
+            dx, dz = glide
+            if not was_ice_:
+                note, note_at = "on the ice - push with w, and let go to glide", now
+        else:
+            glide[:] = [dx, dz]
         moved = False
         steps_ = 1 + int(max(abs(dx), abs(dz)) * frame_time / STEP_MAX)
         for _ in range(steps_):
             nx = cam_x + dx * frame_time / steps_
-            if can_stand(nx, cam_z):
+            if can_stand(nx, cam_z) or (skate_ and can_skate(nx, cam_z)):
                 cam_x, moved = nx, True
+            elif on_ice:
+                glide[0] = 0.0          # up against the quay, or the open river
             nz = cam_z + dz * frame_time / steps_
-            if can_stand(cam_x, nz):
+            if can_stand(cam_x, nz) or (skate_ and can_skate(cam_x, nz)):
                 cam_z, moved = nz, True
+            elif on_ice:
+                glide[1] = 0.0
         blocked = not moved and (fwd or side)
 
         # Walking into a casino doorway is the one way into a building in
