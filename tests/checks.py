@@ -208,7 +208,7 @@ for _, name, kind in ac.CHEAT_PLACES + ac.CHEAT_HIDDEN:
     if kind in ("inside", "clubdoor", "club", "ramen", "tower", "escape", "cinema",
                 "diner", "billboard", "highway", "arcade", "claw", "roofparty",
                 "exchange", "metro", "bar", "lowroof", "bowling", "lair", "pilot",
-                "karaoke", "minigolf", "heli"):
+                "karaoke", "minigolf", "heli", "cafe"):
         # These are meant to put you nose to the door - and a club fronts an
         # alley on purpose, so there is nowhere to stand back to.
         continue
@@ -7217,6 +7217,86 @@ check("the taxi goes to the canals, and puts you on a quay looking down one",
       and ac.water_at(int((csp_[0] + 3.0) // ac.CELL), int(csp_[1] // ac.CELL))
       and ac.district(int(csp_[0] // ac.CELL), int(csp_[1] // ac.CELL))["name"]
       == "the canals")
+
+# The brown cafe: one to a canal, a corner house on a quay, its front to the water.
+cfs_ = []
+for h_ in homes_[:8]:
+    for c_ in ac.canals_about(h_[0] * ac.CELL, (ac.far_shore(h_[0]) - 10) * ac.CELL,
+                              60.0):
+        cfs_.append((c_, ac.canal_cafe(c_[4])))
+good_ = [cf_ for c_, cf_ in cfs_ if cf_ is not None
+         and not ac.is_open(cf_["i"], cf_["j"])
+         and ac.canal_quay_at(cf_["i"] + ac.FACES[cf_["f"]][0], cf_["j"])
+         and ac.canal_span(cf_["i"] + 2 * ac.FACES[cf_["f"]][0]) is not None
+         and (ac._is_road(cf_["j"] - 1, ac.ZP, 137)
+              or ac._is_road(cf_["j"] + 1, ac.ZP, 137))
+         and ac.store_at(cf_["i"], cf_["j"], cf_["f"]) is None
+         and ac.cafe_at(cf_["i"], cf_["j"], cf_["f"]) is cf_
+         and all(ac.cafe_at(cf_["i"], cf_["j"], f_) is None for f_ in range(4)
+                 if f_ != cf_["f"])]
+check("a brown cafe on every canal: a corner house on the quay, facing the water",
+      len(cfs_) >= 12 and len(good_) >= len(cfs_) - 1,
+      "%d of %d" % (len(good_), len(cfs_)))
+cafe_sp_ = ac.find_place(x0, z0, "cafe")
+cf_ = next(ac.near_cafes(cafe_sp_[0], cafe_sp_[1], 20.0))
+cdx_, cdz_ = ac.cafe_door(cf_)
+check("its door is a doorway: in at it, not from where the jump stands you",
+      ac.venue_at(cdx_, cdz_) == ("cafe", cf_) and ac.venue_at(*cafe_sp_[:2]) is None
+      and ac.can_stand(*cafe_sp_[:2]))
+cwin_ = [0]
+real_w_ = ac.cafe_window
+ac.cafe_window = lambda *a_: cwin_.__setitem__(0, cwin_[0] + 1) or real_w_(*a_)
+cfg_, cfc_, _ = ac.render_street(ac.View(*cafe_sp_, 160, 45), 400.0)
+ac.cafe_window = real_w_
+cftxt_ = "\n".join("".join(r_) for r_ in cfg_)
+check("from the quay: its windows fill the view, and the name is over them",
+      cwin_[0] > 80 and cf_["name"] in cftxt_, "%d columns" % cwin_[0])
+for c_ in (ac._cache, ac._open_cache, ac._lots, ac._cafe_cache, ac._cafe_column,
+           ac._store_tiles):
+    c_.clear()
+check("and it is the same picture again with every cache cleared",
+      ac.render_street(ac.View(*cafe_sp_, 160, 45), 400.0)[0] == cfg_)
+cafe_w_ = ac.Wallet(100)
+cafe_v_ = ac.new_cafe_visit(cf_, 500.0)
+said_ = ac.cafe_order(cafe_v_, 0, cafe_w_, 500.0)
+again_ = ac.cafe_order(cafe_v_, 1, cafe_w_, 500.5)
+check("a number orders: paid for, poured, and one at a time",
+      said_ is None and cafe_w_.money == 96 and cafe_v_["rounds"] == 1
+      and cafe_v_["item"] == "beer"
+      and again_ and cafe_w_.money == 96)
+for n_ in range(ac.CAFE_LIMIT + 2):
+    ac.cafe_order(cafe_v_, 1, cafe_w_, 510.0 + n_ * 5.0)
+check("after the last round it is a coffee on the house, whatever you ask for",
+      cafe_v_["rounds"] == ac.CAFE_LIMIT and cafe_v_["item"] == "koffie"
+      and cafe_v_["say"] == ac.CAFE_HOME
+      and cafe_w_.money == 96 - 5 * (ac.CAFE_LIMIT - 1))
+check("and with no money, it says what it costs",
+      ac.cafe_order(ac.new_cafe_visit(cf_, 0.0), 5, ac.Wallet(0), 600.0)
+      == "bitterballen is $7")
+csmall_ = "\n".join("".join(r_) for r_ in
+                    ac.render_cafe(cf_, cafe_v_, 160, 45, 560.0)[0])
+check("inside: the name, the menu, the mat with its rounds, what you asked for",
+      ("~ %s ~" % cf_["name"]) in csmall_ and "1 biertje $4" in csmall_
+      and "||||/|" in csmall_)
+cdraw_ = 0
+for w_, h_ in ((40, 16), (60, 20), (100, 30), (120, 36), (299, 87), (300, 90),
+               (333, 101), (451, 133)):
+    for t_ in (560.0, 561.3, 562.9):
+        for it_ in (None,) + tuple(ac.CAFE_ART):
+            vv_ = dict(cafe_v_, item=it_, t=None if it_ is None else 559.0)
+            g_, c_ = ac.render_cafe(cf_, vv_, w_, h_, t_, ac.big_scale(w_, h_))
+            cdraw_ += len(g_) == h_ and all(len(r_) == w_ for r_ in g_)
+check("and it draws at every size, everything on the table, small and big",
+      cdraw_ == 8 * 3 * (len(ac.CAFE_ART) + 1), str(cdraw_))
+cbig_ = "\n".join("".join(r_) for r_ in ac.render_cafe(cf_, cafe_v_, 300, 90, 560.0,
+                                                        ac.big_scale(300, 90))[0])
+ac._big_screens[0] = False
+coff_ = "\n".join("".join(r_) for r_ in ac.render_cafe(cf_, cafe_v_, 300, 90, 560.0,
+                                                        ac.big_scale(300, 90))[0])
+ac._big_screens[0] = True
+check("big: the name in block letters; z gives the small one back",
+      ac.big_scale(300, 90) == 2 and ("~ %s ~" % cf_["name"]) not in cbig_
+      and ("~ %s ~" % cf_["name"]) in coff_ and cbig_.count("#") > coff_.count("#"))
 
 # --- what hides behind a building, up high ------------------------------------------
 # A low building near you, rows 20 to 29, and a tall one behind it showing over

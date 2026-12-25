@@ -1,4 +1,4 @@
-# The canal quarter
+# The canal quarter, and its brown cafés
 
 Asked for on 2026-12-22, picked from a list of new parts of town ("The canal quarters sound
 very cool"). A quarter of canals, quays, little bridges and tall narrow gabled houses on the far
@@ -63,9 +63,50 @@ nearest canal, looking down it to the river (`_canal_spot()`). ctrl-a `C` for th
 is 9.0 ms a frame before and 9.1 after, every frame identical. In the quarter, 8 ms a frame at
 120x36 and 17 at 300x90; its own drawing about 1 ms.
 
-**Ideas offered for later**: frozen canals with skaters on snow nights; a canal boat tour from a
-landing stage; a brown café; a flower market on barges; the carillon at the hour; bikes ringing
-past along the quays.
+**Ideas offered for later**: a canal boat tour from a landing stage; the carillon at the hour;
+bikes ringing past along the quays. (The brown café, the frozen canals and the flower market
+were picked from this list on 2026-12-25 and are below.)
+
+## The brown café
+
+Asked for on 2026-12-25 ("please add the Brown Cafe"), and the first of the three picked that day.
+**One to a canal** (`canal_cafe()`, cached per canal): a corner house on one of its quays - the
+quay's side by the canal's hash - next to a cross street, so it stands by a bridge, its front to
+the water (`_cafe_fits()`: a canal house, tall enough, not a store's or the fortune teller's
+front, nothing special). Every canal so far has one. `cafe_at()` is the wall pass's question;
+outside a quarter `canal_span()` answers it from its cache. A made-up Dutch name
+(`CAFE_NAMES`).
+
+**From the quay** (`cafe_window()`, in the wall pass after the store's): the ground floor is dark
+wood, the door in the middle, a window of small panes either side lit amber **by reverse video**
+(like the store's white, so the light is a block of colour), a lace curtain across the bottom of
+it (reverse cream with the holes dark), whoever is in dark against the light, coloured panes
+along the top, and the board over it. The bars and rails are drawn where this column and the last
+(`_cafe_column`) or this row and the one over it fall either side of one, so they are a cell thick
+from across the canal or with your nose on the glass - the store's way (`su < 0.18`) made them
+five columns wide up close. The name in gold on the board, a lamp by the door, two bikes and a
+bench (`draw_cafe_front()`, a prop); warm light on the quay (`collect_glow()`). In a blackout
+the panes go dark with a candle here and there.
+
+**Inside** (`render_cafe()`): sat at the table by the window. The room is cast once per window
+size (`_cafe_room()`, the store's way): a long narrow room of dark wood, the boards, the beams,
+**the window down the left onto the canal** (`cafe_outside()`: the water with the far lamps lying
+on it, a houseboat moored over the way, the houses with their gables and lit windows, the sky; the
+rain or the snow on the glass), the bar down the right with its bottles and a row of barrels over
+it, two more tables with rugs, the back wall with the WC door, two pictures and the clock. Then
+the barman (pulling a pint while one is poured), the cat asleep on the near end of the bar (its
+tail, now and then), Henk on his stool, someone reading the paper, three lamps low on their cords,
+and across the bottom your own table: a Persian rug over it, a candle in a bottle, the beer mat
+with a line for each round, and what you asked for.
+
+**Ordering**: `1`-`6` (`CAFE_MENU`, `cafe_order()`): biertje, jenever (to the brim), kopstootje,
+koffie, appeltaart, bitterballen - paid as ordered, `CAFE_POUR` seconds to come, one at a time,
+with something said. After `CAFE_LIMIT` rounds it is coffee on the house, whatever you ask for.
+`kroeg` in `main()` is the visit. `x` walks out; `z` for the big screen (the name in block
+letters, the drawings blown up as the beach bar's are). No panel key - none left - and the taxi
+goes to the canals; ctrl-a `B` for the checks stands you on the quay at its window.
+
+Cost: nothing on the street walk (20.3 ms against 20.3, 300x90); 0.3 ms in the quarter.
 
 Checks: "the canal quarter" in `checks.py` - where they are and none by the headland; every
 other avenue; water into the river; the quays and their houses; a bridge at every cross street;

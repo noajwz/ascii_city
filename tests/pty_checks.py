@@ -656,6 +656,18 @@ def cases(run, report):
         print("    not at the canals")
         cn_ok = False
     ok &= cn_ok
+    # The brown cafe: ctrl-a B stands you on the quay at its window; a step in
+    # is the table, 1 is a beer, and x is out on the quay again.
+    bc_st, bc_out = run([(F1, .5), (b"\x01B", 2.0), (b"w", .6), (b"w", .8),
+                         (b"1", 4.0), (b"x", 1.5)], cols=160, rows=45)
+    bc_plain = ANSI.sub(b"", bc_out).decode("utf-8", "replace")
+    bc_ok = report("the brown cafe: in off the quay, a beer, out again", bc_st, bc_out)
+    if bc_ok and bc_out and not ("a brown cafe on the canal" in bc_plain
+                                 and "1 biertje $4" in bc_plain
+                                 and "you step back out" in bc_plain):
+        print("    not in the cafe, or no beer, or not out again")
+        bc_ok = False
+    ok &= bc_ok
     # Splashdown: ctrl-a R puts you in the sea off a harbour, as a flight home
     # does; the Cap'n on the radio, the porthole and back, and x twice to be
     # towed straight in, onto the quay.

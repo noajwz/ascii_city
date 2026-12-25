@@ -1754,7 +1754,7 @@ def coast_reset():
                  "_lair_cache", "_cab_seen", "_station_cache", "_center_cache",
                  "_shore_cache", "_coast_cache", "_beach_blocks", "_kiosk_cache",
                  "_wreck_cache", "_bio_cache", "_anchor_cache", "_island_cache",
-                 "_cave_cache"):
+                 "_cave_cache", "_cafe_cache"):
         globals()[name].clear()
 
 
@@ -2298,7 +2298,727 @@ def _canal_spot(x, z):
     return None if best is None else (best[1], best[2], 0.0)
 
 
-PARK_ODDS = 26         # one city block in this many is a car park
+# --- the brown cafe ----------------------------------------------------------------
+# Asked for on 2026-12-25, from the ideas for the canals: "the Brown Cafe". One to
+# a canal, in a corner house on one of its quays by a bridge, its front to the
+# water: the old kind of bar, the wood gone dark with a century of smoke and the
+# light low and amber. From the quay the ground floor is a long window of small
+# panes lit warm, a lace curtain across the bottom of it and heads behind, the
+# name in gold over it, a lamp by the door, bikes against the front. Walk in and
+# you are sat at the table by the window - a rug over it, a candle in a bottle,
+# the tally on your beer mat - with the bar down the right, the barrels over it,
+# the cat asleep on the end, and the canal going by outside. A number orders.
+CAFE_NAMES = ["CAFE DE SLUIS", "'T HOEKJE", "HET ANKER", "DE GOUDEN KAT",
+              "DE KLEINE WAL", "CAFE DE BRUG", "IN DE OUDE KAT", "DE DRIE ZWAANTJES",
+              "CAFE HET VAT", "DE ZWARTE KRAAI"]
+CAFE_MENU = [("BIERTJE", 4, "beer"), ("JENEVER", 5, "jenever"),
+             ("KOPSTOOTJE", 8, "kopstoot"), ("KOFFIE", 3, "koffie"),
+             ("APPELTAART", 6, "taart"), ("BITTERBALLEN", 7, "ballen")]
+CAFE_DRINKS = ("beer", "jenever", "kopstoot")     # what goes on the mat as a round
+CAFE_LIMIT = 6         # rounds, and then it is coffee whatever you ask for
+CAFE_POUR = 2.4        # seconds from asking to it being in front of you
+CAFE_FASCIA = 2.35     # the board the name is painted on, from here up
+CAFE_BOARD = 2.85      # to here
+CAFE_HELLO = ["Goedenavond. Sit by the window, the boats go by.",
+              "Come in, come in - shut the door, the cat hates a draught.",
+              "Evening. Anywhere you like. Not the stool at the end, that's Henk's.",
+              "Ah. A new face. Sit, sit. The candle's free."]
+CAFE_SNOWING = "Snowing! Come in. Shut the door, the cat hates a draught."
+CAFE_POURING = {"beer": "* the tap hisses; he skims the foam off flat *",
+                "jenever": "* he fills it to the brim, and a little over *",
+                "kopstoot": "* a beer, and a jenever to the brim beside it *",
+                "koffie": "* the machine grinds, coughs, and gives in *",
+                "taart": "* a slice, and a spoon of cream on the side *",
+                "ballen": "* the fryer spits in the back *"}
+CAFE_SAID = {
+    "beer": ["Proost.", "Gezellig, he? There's no word for it in English. That's it.",
+             "One more line on the mat. You pay when you go. Or when you can't count.",
+             "The foam? Two fingers. Any more and you're paying for air."],
+    "jenever": ["Bend down for the first sip. No hands. It's the rule.",
+                "Old jenever. Older than the bar. Not older than the cat.",
+                "To the brim, so the first sip is a bow. To the house."],
+    "kopstoot": ["A kopstootje. A little headbutt. Jenever first, bend down.",
+                 "The beer chases the jenever. Never the other way round."],
+    "koffie": ["Coffee, and the biscuit. Dunk it, nobody's looking.",
+               "Koffie. It's late for it. It's never too late for it."],
+    "taart": ["Appeltaart, met slagroom. My mother's. Don't tell her.",
+              "More apple than tart. That's how you know."],
+    "ballen": ["Bitterballen. Mind - they're lava inside. Every tourist, every time.",
+               "Mustard's on the side. Blow on it first. Blow harder."],
+}
+CAFE_LINES = ["The cat? Been here longer than me. Longer than the bar, some say.",
+              "That canal's older than the city's oldest drunk. Just.",
+              "The houses lean. On purpose. Mostly.",
+              "A bike went in off the bridge last night. Fished it out. Still works.",
+              "Henk's been on that stool since the war. Which war, he won't say."]
+CAFE_HOME = "Koffie, on the house. Then home along the water - mind the edge."
+CAFE_HUD = " %s, a brown cafe on the canal  -  1-6 order  -  x walks out  -  q quit "
+CAFE_BARMAN = [
+    "  ___  ",
+    " (o o) ",
+    "  \\=/  ",
+    " /|#|\\ ",
+    "/ |#| \\",
+]
+CAFE_POUR_ART = [
+    "  ___  ",
+    " (- -) ",
+    "  \\=/__",
+    " /|#|  ",
+    "/ |#|  ",
+]
+CAFE_CAT = [" /\\_/\\  ", "( -.- )~"]
+CAFE_CAT_TAIL = [" /\\_/\\  ", "( -.- )/"]
+CAFE_HENK = [" ___ ", "(   )", "/| |\\", " |_| ", " / \\ "]
+CAFE_READER = ["  o  ", " [=] ", "/[=]\\"]
+# What comes: the drawing, and a letter a character for what colour it is.
+CAFE_ART = {
+    "beer": ([" .--. ", " |~~| ", " |::| ", " |::| ", " \\__/ "],
+             [" gggg ", " gffg ", " gbbg ", " gbbg ", " gggg "]),
+    "jenever": ([" \\~~~/ ", "  \\ /  ", "   |   ", "  _|_  "],
+                [" gjjjg ", "  gjg  ", "   g   ", "  ggg  "]),
+    "kopstoot": ([" .--.  \\~/", " |~~|   | ", " |::|  _|_", " \\__/     "],
+                 [" gggg  gjg", " gffg   g ", " gbbg  ggg", " gggg     "]),
+    "koffie": (["  ) )  ", " .___. ", " |~~~|]", " \\___/ ", "~~~~~~~"],
+               ["  s s  ", " ppppp ", " pcccpp", " ppppp ", "ppppppp"]),
+    "taart": (["  @@@   ", " /====\\ ", "|######|", " '----' "],
+              ["  www   ", " aaaaaa ", "aaaaaaaa", " pppppp "]),
+    "ballen": (["  o o o  .", " o o o (#)", " '-------'"],
+               ["  o o o  m", " o o o mmm", " ppppppppp"]),
+}
+_cafe_cache = {}
+_cafe_rooms = {}       # the room's still parts, worked out once a window size
+_cafe_column = {}      # the last column of each front drawn: (sx, u), for its bars
+
+
+def _cafe_fits(i, j, f):
+    """Can face f of lot (i, j) be the cafe's front: a canal house - an
+    ordinary one, nothing else's front - giving onto the quay."""
+    nx, nz = FACES[f]
+    if is_open(i, j) or not canal_quarter(i, j) or not canal_quay_at(i + nx, j + nz):
+        return False
+    b = lot(i, j)
+    if b["tree"] or b["height"] < FLOOR_H * 1.6:
+        return False
+    if store_at(i, j, f) is not None or teller_at(i, j, f) is not None:
+        return False
+    return not any(b[k] is not None for k in (
+        "casino", "club", "tower", "cinema", "diner", "arcade", "bowling", "karaoke",
+        "minigolf", "temple", "exchange", "warehouse", "center", "landmark",
+        "museum", "aquarium"))
+
+
+def canal_cafe(i0):
+    """The brown cafe on the canal whose water starts at column i0, worked out
+    once: a corner house on one of its quays - next to a cross street, so by a
+    bridge - with its front to the water. {"i", "j", "f", "seed", "name"}, or
+    None where neither quay has a house that will do."""
+    if i0 in _cafe_cache:
+        return _cafe_cache[i0]
+    _evict(_cafe_cache, 2000)
+    hit = None
+    span = canal_span(i0)
+    if span is not None and span[0] == i0:
+        m = _mix(i0, 0, 7321)
+        s = far_shore(i0)
+        sides = ((i0 - 2, 1), (i0 + span[1] + 1, 0))
+        if m & 1:
+            sides = sides[::-1]
+        for hi, f in sides:
+            js = [j for j in range(s - CANAL_DEEP + 1, s + 1)
+                  if not _is_road(j, ZP, 137)
+                  and (_is_road(j - 1, ZP, 137) or _is_road(j + 1, ZP, 137))
+                  and _cafe_fits(hi, j, f)]
+            if js:
+                j = js[(m >> 3) % len(js)]
+                hit = {"i": hi, "j": j, "f": f,
+                       "seed": _mix(hi, j * 4 + f, 7323) % 9973,
+                       "name": CAFE_NAMES[(m >> 9) % len(CAFE_NAMES)]}
+                break
+    _cafe_cache[i0] = hit
+    return hit
+
+
+def cafe_at(i, j, f):
+    """The brown cafe whose front this is, or None."""
+    if f > 1:
+        return None
+    span = canal_span(i + 2 * FACES[f][0])
+    if span is None:
+        return None
+    cf = canal_cafe(span[0])
+    if cf is not None and cf["i"] == i and cf["j"] == j and cf["f"] == f:
+        return cf
+    return None
+
+
+def cafe_door(cf):
+    """The cafe's doorway, (x, z): in the middle of its front."""
+    p = face_point(cf["i"], cf["j"], cf["f"], CELL * 0.5, 1.4, 0.0)
+    return p[0], p[2]
+
+
+def near_cafes(x, z, reach):
+    """The brown cafes within reach."""
+    for xa, xb, za, zb, i0 in canals_about(x, z, reach):
+        cf = canal_cafe(i0)
+        if cf is not None:
+            dx, dz = cafe_door(cf)
+            if (dx - x) ** 2 + (dz - z) ** 2 < reach * reach:
+                yield cf
+
+
+def _cafe_spot(x, z):
+    """On the quay in front of the nearest brown cafe, facing its window: a
+    step forward is the door."""
+    best = None
+    i0 = int(x / CELL + BIG) - BIG
+    for k in range(i0 // CANAL_GAP - 3, i0 // CANAL_GAP + 4):
+        home = canal_home(k * CANAL_GAP + CANAL_GAP // 2)
+        if home is None:
+            continue
+        for _, _, _, _, i_ in canals_about(home[0] * CELL, z, 200.0):
+            cf = canal_cafe(i_)
+            if cf is None:
+                continue
+            px, _, pz = face_point(cf["i"], cf["j"], cf["f"], CELL * 0.5, 3.8, 0.0)
+            d = (px - x) ** 2 + (pz - z) ** 2
+            if (can_stand(px, pz) and d >= CHEAT_SKIP ** 2
+                    and (best is None or d < best[0])):
+                nx, nz = FACES[cf["f"]]
+                best = (d, px, pz, math.atan2(-nx, -nz))
+    return None if best is None else best[1:]
+
+
+def cafe_window(ch, co, v, sx, dist, u, f, r_lo, r_hi, cf, now):
+    """The cafe's ground floor from the quay: a dark wooden front, the door in
+    the middle, and either side of it a window of small panes lit amber from
+    inside - a lace curtain across the bottom, whoever is in there dark
+    against the light behind it, little coloured panes along the top - and
+    the board over it the name is painted on.
+
+    The bars between the panes are drawn where this column and the one
+    before it fall either side of one, and the rails where a row and the one
+    over it do: a cell thick, from across the canal or with your nose on the
+    glass."""
+    scale = v.fy / dist
+    top = int(round(v.horizon - (CAFE_BOARD - v.eye) * scale))
+    foot = int(round(v.horizon - (0.0 - v.eye) * scale))
+    rev = curses.A_REVERSE
+    wood = mus("umber")
+    amber = mus("amber") | rev
+    lace = mus("cream") | rev
+    panes = (mus("wine") | rev, mus("teal") | rev, mus("gold") | rev, amber)
+    dark = v.blackout and power_off(cf["i"], cf["j"], now)
+    su = sign_u(f, u)
+    last = _cafe_column.get(cf["seed"])
+    _cafe_column[cf["seed"]] = (sx, su)
+    was = last[1] if last is not None and last[0] == sx - 1 else None
+
+    def bar(at):
+        """Does a bar at `at` along the front fall in this column."""
+        return was is not None and (su - at) * (was - at) <= 0.0
+
+    door = abs(su - CELL * 0.5) <= 0.55
+    post = su < 0.2 or su > CELL - 0.2
+    upright = (bar(0.2) or bar(CELL - 0.2) or bar(CELL * 0.5 - 0.55)
+               or bar(CELL * 0.5 + 0.55))
+    pane = was is not None and math.floor(su / 0.62) != math.floor(was / 0.62)
+    mid = was is not None and (su - CELL * 0.5) * (was - CELL * 0.5) <= 0.0
+    prev = None
+    for y in range(max(r_lo, top), min(r_hi, foot) + 1):
+        hgt = v.eye + (v.horizon - y) / scale
+
+        def rail(at):
+            return prev is not None and (hgt - at) * (prev - at) <= 0.0
+
+        if hgt >= CAFE_FASCIA:
+            # The board: dark, edged, the name painted on it by the prop.
+            g, a = ("=", wood) if rail(CAFE_BOARD - 0.06) or rail(CAFE_FASCIA + 0.04) \
+                else (" ", 0)
+        elif upright:
+            g, a = "|", wood
+        elif post:
+            g, a = " ", 0                           # the corner posts, dark wood
+        elif door:
+            # The door: panels, its little window, a light over it.
+            if rail(2.1) or rail(2.0) or rail(0.1):
+                g, a = "=", wood
+            elif hgt > 2.1:
+                g, a = " ", (0 if dark else amber)
+            elif 1.25 < hgt < 2.0 and abs(su - CELL * 0.5) < 0.38:
+                g, a = ("+", wood) if rail(1.62) or mid else (" ", 0 if dark else amber)
+            elif rail(1.25) or rail(0.65):
+                g, a = "-", wood
+            elif abs(hgt - 1.05) < 0.07 and 0.3 < su - CELL * 0.5 < 0.45:
+                g, a = "o", GOLD                    # the handle
+            else:
+                g, a = " ", 0
+        elif hgt < 0.45:
+            g, a = ("_" if rail(0.42) else "#" if pane else " "), wood   # the panel
+        elif rail(1.85) or rail(0.45):
+            g, a = "-", wood                        # the rails
+        elif pane:
+            g, a = "|", wood                        # and the bars
+        elif dark:
+            # The power is off: candles on the tables, and nothing else.
+            m = _mix(int(su * 4.0), int(hgt * 6.0), cf["seed"])
+            g, a = ("i", EMBER_HOT) if m % 23 == 0 and hgt < 1.2 else (" ", 0)
+        elif hgt > 1.85:
+            # The little panes along the top, a colour each.
+            m = _mix(int(su / 0.62), 0, cf["seed"] + 1)
+            g, a = " ", panes[m % len(panes)]
+        elif hgt < 1.12:
+            # Lace: a pattern of holes in it, dark on the light through it.
+            m = (int(su * 9.0) + int(hgt * 14.0)) % 4
+            g, a = ("o" if m == 0 else "~" if m == 2 else " "), lace
+        else:
+            # Lit amber, and whoever is in dark against it, moving now and then.
+            g, a = " ", amber
+            for n in range(3):
+                m = _mix(n, cf["seed"], 7325)
+                hx = 0.5 + ((m % 400) / 100.0 + 0.25 * math.sin(now * 0.2 + n * 2.1))
+                if hgt < 1.42 and abs(su - hx) < 0.24 - (hgt - 1.12) * 0.2:
+                    a = 0                           # shoulders
+                elif 1.42 <= hgt < 1.66 and abs(su - hx) < 0.1:
+                    a = 0                           # a head
+        prev = hgt
+        ch[y][sx], co[y][sx] = g, a
+
+
+def draw_cafe_front(ch, co, v, walls, cf, world, now, wet):
+    """What the cafe hangs out over the quay: its name in gold on the board,
+    a lamp by the door, two bikes against the front and a bench."""
+    pr = v.project(world[0], world[1], world[2])
+    if pr is not None and pr[2] < 80.0:
+        sx, sy, dist = int(round(pr[0])), int(round(pr[1])), pr[2]
+        name = cf["name"]
+        x0 = sx - len(name) // 2
+        for k, c in enumerate(name):
+            if c != " ":
+                put_cell(ch, co, v, walls, x0 + k, sy, dist, c, GOLD)
+    i, j, f = cf["i"], cf["j"], cf["f"]
+    lx, ly, lz = face_point(i, j, f, CELL * 0.5 + 0.85, 0.35, 2.15)
+    put_point(ch, co, v, walls, lx, ly + 0.25, lz, "_", ROU_BLACK)
+    put_lit(ch, co, v, walls, lx, ly, lz, "o", BULB, max(wet, 0.4), now)
+    for u0 in (3.9, 4.45):                          # bikes against the front
+        for du, y, g in ((-0.42, 0.35, "o"), (0.42, 0.35, "o"), (0.0, 0.6, "-"),
+                         (0.3, 0.85, "\\"), (-0.25, 0.75, "_")):
+            bx, by, bz = face_point(i, j, f, u0 + du, 0.45, y)
+            put_point(ch, co, v, walls, bx, by, bz, g,
+                      ROU_BLACK if g == "o" else CONCRETE)
+    for k in range(7):                              # a bench under the window
+        u_ = 0.5 + k * 0.2
+        bx, by, bz = face_point(i, j, f, u_, 0.5, 0.48)
+        put_point(ch, co, v, walls, bx, by, bz, "=", WOOD_LIT)
+        if k in (0, 6):
+            bx, by, bz = face_point(i, j, f, u_, 0.5, 0.2)
+            put_point(ch, co, v, walls, bx, by, bz, "|", WOOD_LIT)
+
+
+def new_cafe_visit(cf, now):
+    """Sat down at the table by the window: what you have had, and what was
+    said."""
+    hello = (CAFE_SNOWING if snowfall(now) > 0.0
+             else CAFE_HELLO[(cf["seed"] + int(now / 600.0)) % len(CAFE_HELLO)])
+    return {"seed": cf["seed"], "since": now, "t": None, "item": None, "rounds": 0,
+            "say": hello}
+
+
+def cafe_order(visit, n, wallet, now):
+    """Order item n off the menu: the note for the HUD if you cannot, or None.
+    Past CAFE_LIMIT rounds a drink is a coffee, and it is on the house."""
+    if visit["t"] is not None and now - visit["t"] < CAFE_POUR:
+        return "he's still at the last one"
+    name, price, what = CAFE_MENU[n]
+    if what in CAFE_DRINKS and visit["rounds"] >= CAFE_LIMIT:
+        visit.update(t=now, item="koffie", say=CAFE_HOME)
+        return None
+    if not wallet.take(price):
+        return "%s is $%d" % (name.lower(), price)
+    if what in CAFE_DRINKS:
+        visit["rounds"] += 1
+    m = _mix(int(now * 10.0), n, visit["seed"])
+    lines = CAFE_SAID[what] + (CAFE_LINES if m % 3 == 0 else [])
+    visit.update(t=now, item=what, say=lines[(m >> 3) % len(lines)])
+    return None
+
+
+def _cafe_room(width, height):
+    """The still parts of the room, worked out once a window size: a ray from
+    your eye, sat at the table by the window, through every cell into a long
+    narrow room of dark wood - the boards, the beams, the window down the
+    left onto the canal, the bar down the right with the bottles and the
+    barrels over it, a table or two further along, the back wall with its
+    door. (glyph, colour key, and for the window where on it) per cell.
+
+    The lines - window bars, boards, beams, panelling - are drawn where one
+    cell and the next fall either side of one, so they come out a cell thick
+    at any distance and any size of window."""
+    key = (width, height)
+    hit = _cafe_rooms.get(key)
+    if hit is not None:
+        return hit
+    if len(_cafe_rooms) > 8:
+        _cafe_rooms.clear()
+    cx, vy = (width - 1) / 2.0, height * 0.40
+    f = width * 0.42
+    eye = 1.3
+    geo = []
+    for y in range(height):
+        row = []
+        for x in range(width):
+            dx = (x - cx) / f
+            dy = (vy - y) / (f * 0.5)
+            hits = [(9.0, "back")]
+            if dy < -1e-6:
+                hits.append((eye / -dy, "floor"))
+                t_ = (eye - 1.1) / -dy                  # the top of the bar
+                if 1.5 <= dx * t_ <= 2.6 and 2.2 <= t_ <= 8.6:
+                    hits.append((t_, "bartop"))
+                t_ = (eye - 0.75) / -dy                 # the tables further along
+                if -2.5 <= dx * t_ <= -1.3 and (3.4 <= t_ <= 4.6 or 6.3 <= t_ <= 7.5):
+                    hits.append((t_, "table"))
+            if dy > 1e-6:
+                hits.append(((2.9 - eye) / dy, "ceiling"))
+            if dx < -1e-6:
+                hits.append((-2.6 / dx, "left"))
+            if dx > 1e-6:
+                hits.append((2.6 / dx, "right"))
+                t_ = 1.5 / dx                           # the front of the bar
+                if 2.2 <= t_ <= 8.6 and 0.0 <= eye + dy * t_ <= 1.1:
+                    hits.append((t_, "bar"))
+            t, what = min(hits)
+            row.append((what, dx * t, eye + dy * t, t))
+        geo.append(row)
+
+    def cut(y, x, n, p, up=False, at=None):
+        """Does a line fall between this cell and the one left of it (or over
+        it): every p along coordinate n, or only at `at`."""
+        yy, xx = (y - 1, x) if up else (y, x - 1)
+        if yy < 0 or xx < 0 or geo[yy][xx][0] != geo[y][x][0]:
+            return False
+        a_, b_ = geo[y][x][n], geo[yy][xx][n]
+        if at is not None:
+            return (a_ - at) * (b_ - at) <= 0.0
+        return math.floor(a_ / p) != math.floor(b_ / p)
+
+    room = []
+    for y in range(height):
+        row = []
+        for x in range(width):
+            what, px, py, pz = geo[y][x]
+            g, c, at = " ", "wall", None
+            if what == "floor":
+                if cut(y, x, 1, 0.32):
+                    g, c = ".", "board"
+            elif what == "ceiling":
+                if cut(y, x, 3, 1.6, up=True):
+                    g, c = "=", "beam"
+            elif what == "left":
+                if 0.75 < py < 2.35 and 0.3 < pz < 6.9:
+                    if cut(y, x, 3, 0.8):
+                        g, c = "|", "frame"
+                    elif cut(y, x, 2, 0, up=True, at=1.95):
+                        g, c = "-", "frame"
+                    else:
+                        g, c, at = " ", "outside", (pz, py)
+                elif py < 0.75:
+                    if cut(y, x, 2, 0, up=True, at=0.7):
+                        g, c = "=", "wood"
+                    elif cut(y, x, 3, 0.62):
+                        g, c = "|", "wood"
+                elif cut(y, x, 2, 0, up=True, at=2.35) or cut(y, x, 2, 0, up=True,
+                                                              at=0.75):
+                    g, c = "_", "frame"
+                elif _mix(int(pz * 7.0), int(py * 9.0), 7327) % 23 == 0:
+                    g, c = "'", "stain"
+            elif what == "right":
+                if 1.35 < py < 2.12 and 3.4 < pz < 8.6:
+                    if cut(y, x, 2, 0.38, up=True):
+                        g, c = "_", "wood"
+                    elif (pz * 5.0) % 1.0 < 0.35:
+                        m = _mix(int(pz * 5.0), int(py / 0.38), 7329)
+                        if m % 3:
+                            g, c = "|!i8"[m % 4], "bottle%d" % ((m >> 3) % 4)
+                elif 2.16 < py < 2.8 and 4.8 < pz < 8.6:
+                    fr = (pz % 0.8) / 0.8                # a barrel end, each 0.8
+                    if cut(y, x, 3, 0.8):
+                        g, c = "(", "barrel"
+                    elif fr > 0.88:
+                        g, c = ")", "barrel"
+                    elif cut(y, x, 2, 0, up=True, at=2.32) or cut(
+                            y, x, 2, 0, up=True, at=2.64):
+                        g, c = "=", "hoop"
+                    elif abs(py - 2.48) < 0.05 and 0.4 < fr < 0.6:
+                        g, c = "o", "tap"
+                    else:
+                        g, c = "#", "barrel"
+                elif py < 1.1 and pz > 8.6 and cut(y, x, 3, 0.5):
+                    g, c = "|", "wood"
+            elif what == "bar":
+                if py > 1.02:
+                    g, c = "=", "bartop"
+                elif cut(y, x, 2, 0, up=True, at=0.18):
+                    g, c = "=", "brass"                  # the foot rail
+                elif cut(y, x, 3, 0.55) or cut(y, x, 2, 0, up=True, at=0.6):
+                    g, c = ("|" if cut(y, x, 3, 0.55) else "-"), "wood"
+            elif what == "bartop":
+                g, c = ("_" if cut(y, x, 3, 0.4) else " "), "bartop"
+            elif what == "table":
+                m = (int(px * 8.0) + int(pz * 5.0)) % 5
+                g, c = "<*>+#"[m], "rug%d" % (m % 3)
+            elif what == "back":
+                if -0.55 < px < 0.45 and py < 2.0:
+                    if cut(y, x, 1, 0, at=-0.5) or cut(y, x, 1, 0, at=0.4):
+                        g, c = "|", "wood"
+                    elif cut(y, x, 2, 0, up=True, at=1.95):
+                        g, c = "=", "wood"
+                    elif abs(py - 0.95) < 0.05 and 0.25 < px < 0.4:
+                        g, c = "o", "brass"
+                    elif cut(y, x, 2, 0, up=True, at=1.0):
+                        g, c = "-", "wood"
+                elif py < 1.0:
+                    if cut(y, x, 2, 0, up=True, at=0.95):
+                        g, c = "=", "wood"
+                    elif cut(y, x, 1, 0.45):
+                        g, c = "#", "wood"
+                elif _mix(int(px * 7.0), int(py * 9.0), 7331) % 19 == 0:
+                    g, c = "'", "stain"
+            row.append((g, c, at))
+        room.append(row)
+    _cafe_rooms[key] = (room, cx, vy, f, eye)
+    return _cafe_rooms[key]
+
+
+def cafe_outside(pz, py, x, y, now, seed, wet, snow):
+    """One cell of what is through the window, by where on the glass it is:
+    the canal under it, the quay over the way and its houses with their
+    gables, their lamps, a houseboat moored there, the sky - and on the
+    glass the rain, or the snow going past. (glyph, colour)."""
+    edge = 1.3                                  # the far quay's edge, on the glass
+    lamps = (1.5, 4.1, 6.4)
+    if snow > 0.0 and _mix(x, y - int(now * 3.0), 7333) % 100 < snow * 12:
+        return ("*" if _mix(x, y, 7335) % 3 else "."), SNOW
+    if wet > 0.05 and _mix(x, y - int(now * 9.0), 7337) % 100 < wet * 8:
+        return ("'" if _mix(x, y, 7339) % 2 else ","), RAIN
+    boat = 2.2 < pz < 3.9
+    if boat and edge - 0.07 < py < edge + 0.12:
+        # A houseboat at the far quay: its hull, and its cabin lit.
+        if py < edge + 0.01:
+            return "=", mus("brown")
+        lit = _mix(int(pz * 9.0), 0, seed) % 3
+        return ("#", mus("amber")) if lit and int(pz * 9.0) % 2 else ("|", mus("brown"))
+    if py < edge - 0.03:
+        h = _mix(int(pz * 10.0) - int(now * 2.0), int(py * 30.0), 7341)
+        for lp in lamps:
+            if abs(pz - lp) < 0.1 + (edge - py) * 0.12 and h % 2:
+                return ":", mus("amber")        # a lamp, lying on the water
+        if h % 5 == 0:
+            return "~", RAIN_FAR
+        return " ", 0
+    if py < edge + 0.02:
+        return "=", CURB
+    for lp in lamps:
+        if abs(pz - lp) < 0.03:
+            if py > edge + 0.34:
+                break
+            return ("o" if py > edge + 0.28 else "|"), (BULB if py > edge + 0.28
+                                                        else ROU_BLACK)
+    # The houses over the way, a gable each.
+    hw = 0.62
+    n = int(pz / hw)
+    fx = (pz % hw) / hw
+    m = _mix(n, 0, seed + 7343)
+    base = 2.0 + (m % 5) * 0.03
+    xx = abs(2.0 * fx - 1.0)
+    peak = base + 0.28 * (1.0 - xx if m & 8 else (1.0 if xx < 0.4 else 0.5 if xx < 0.7
+                                                   else 0.0))
+    if py > peak:
+        return (".", STAR_DIM) if _mix(x, y, 7345) % 61 == 0 else (" ", 0)
+    if peak - py < 0.03:
+        return "^", mus("rust")
+    if (0.18 < fx < 0.42 or 0.58 < fx < 0.82) and (py * 6.0) % 1.0 < 0.55:
+        lit = _mix(n * 3 + int(fx * 2.0), int(py * 6.0), seed) % 5
+        return ("#", mus("amber")) if lit < 2 else (" ", 0)
+    return " ", 0
+
+
+def render_cafe(cf, visit, width, height, now, k=1):
+    """Sat at the table by the window of a brown cafe: the room of dark wood,
+    the lamps low over the tables, the bar down the right with the barman
+    and the cat, Henk on his stool, the canal outside, and in front of you
+    the rug on the table, the candle, the mat with your rounds on it and
+    whatever you asked for."""
+    ch = [[" "] * width for _ in range(height)]
+    co = [[0] * width for _ in range(height)]
+    if width < 40 or height < 16:
+        _text(ch, co, height // 2 - 1, 1, ("~ %s, by the canal ~" % cf["name"].lower())
+              [:width - 1], GOLD)
+        _text(ch, co, height // 2 + 1, 1, visit["say"][:width - 1], BULB)
+        return ch, co
+    rev = curses.A_REVERSE
+    colours = {"wall": 0, "board": mus("brown"), "beam": mus("umber"),
+               "frame": mus("umber"), "wood": mus("umber"), "stain": mus("ochre"),
+               "barrel": mus("tan"), "hoop": mus("umber"), "tap": GOLD,
+               "bartop": mus("brown"), "brass": GOLD_DIM, "outside": 0,
+               "rug0": mus("wine"), "rug1": mus("gold"), "rug2": mus("navy")}
+    for n, name in enumerate(("leaf", "amber", "cream", "wine")):
+        colours["bottle%d" % n] = mus(name)
+    room, cx, vy, f, eye = _cafe_room(width, height)
+    wet, snow = rain_intensity(now), snowfall(now)
+    seed = cf["seed"]
+    for y in range(height):
+        rr, chy, coy = room[y], ch[y], co[y]
+        for x in range(width):
+            g, c, at = rr[x]
+            if at is not None:
+                chy[x], coy[x] = cafe_outside(at[0], at[1], x, y, now, seed, wet, snow)
+            else:
+                chy[x], coy[x] = g, colours[c]
+
+    def at(px, py, pz):
+        """Where a point in the room lands on the screen."""
+        return (int(round(cx + px / pz * f)),
+                int(round(vy - (py - eye) / pz * f * 0.5)))
+
+    def stamp(x0, y0, art, paint, keys, s=1):
+        """A drawing s times over, nothing showing through it; paint gives a
+        letter a character for its colour, keys what the letters are."""
+        for r, line in enumerate(art):
+            for q, c in enumerate(line):
+                if c == " ":
+                    continue
+                attr = keys.get(paint[r][q], CURB) if paint else keys
+                for dy in range(s):
+                    for dx in range(s):
+                        yy, xx = y0 + r * s + dy, x0 + q * s + dx
+                        if 0 <= yy < height and 0 <= xx < width:
+                            ch[yy][xx], co[yy][xx] = c, attr
+
+    # Things on the back wall: the clock over the door, the pictures, WC.
+    for (x0_, x1_, y0_, y1_) in ((-2.2, -1.2, 1.3, 2.1), (1.0, 2.0, 1.4, 2.0)):
+        (a0, b0), (a1, b1) = at(x0_, y1_, 9.0), at(x1_, y0_, 9.0)
+        for xx in range(a0, a1 + 1):
+            for yy in range(b0, b1 + 1):
+                if 0 <= xx < width and 0 <= yy < height:
+                    edge = xx in (a0, a1) or yy in (b0, b1)
+                    ch[yy][xx] = ("+" if xx in (a0, a1) and yy in (b0, b1) else
+                                  "|" if xx in (a0, a1) else "-") if edge else (
+                        "#" if _mix(xx - a0, yy - b0, seed) % 3 else " ")
+                    co[yy][xx] = GOLD_DIM if edge else mus("umber")
+    wx, wy = at(-0.05, 1.45, 9.0)
+    _text(ch, co, wy, wx - 1, "WC", GOLD_DIM)
+    kx, ky = at(-0.05, 2.45, 9.0)
+    hand = "-\\|/"[int(now / 15.0) % 4]
+    _text(ch, co, ky - 1, kx - 1, ".-.", mus("tan"))
+    _text(ch, co, ky, kx - 2, "( %s )" % hand, mus("tan"))
+    _text(ch, co, ky + 1, kx - 1, "'-'", mus("tan"))
+    # The lamps, low on their cords, their shades lit.
+    for lx, ly, lz in ((-1.6, 2.15, 3.0), (0.6, 2.25, 5.4), (-1.5, 2.25, 7.2)):
+        sx_, sy_ = at(lx, ly, lz)
+        top_y = at(lx, 2.9, lz)[1]
+        for yy in range(max(0, top_y), sy_):
+            if 0 <= sx_ < width:
+                ch[yy][sx_], co[yy][sx_] = "|", mus("umber")
+        half = max(1, int(0.32 / lz * f))
+        for xx in range(sx_ - half, sx_ + half + 1):
+            if 0 <= xx < width and 0 <= sy_ < height:
+                ch[sy_][xx], co[sy_][xx] = " ", mus("amber") | rev
+            if 0 <= xx < width and 0 <= sy_ + 1 < height and (xx - sx_) % 2 == 0:
+                ch[sy_ + 1][xx], co[sy_ + 1][xx] = "'", mus("amber")
+    # The taps on the bar, and the man behind it.
+    for tz in (3.0, 3.35, 3.7):
+        tx_, ty_ = at(1.65, 1.1, tz)
+        tall = max(1, int(0.35 / tz * f * 0.5))
+        for yy in range(ty_ - tall, ty_):
+            if 0 <= tx_ < width and 0 <= yy < height:
+                ch[yy][tx_], co[yy][tx_] = "|", GOLD_DIM
+        if 0 <= tx_ < width and 0 <= ty_ - tall - 1 < height:
+            ch[ty_ - tall - 1][tx_], co[ty_ - tall - 1][tx_] = "T", GOLD
+    pouring = visit["t"] is not None and now - visit["t"] < CAFE_POUR
+    art = CAFE_POUR_ART if pouring and int(now * 4.0) % 2 else CAFE_BARMAN
+    bx, by = at(2.05, 1.1, 4.2)
+    stamp(bx - len(art[0]) * k // 2, by - len(art) * k + k, art, None, CURB, k)
+    # The cat, asleep on the near end of the bar; its tail, now and then.
+    cat = CAFE_CAT_TAIL if (now % 7.0) < 0.6 else CAFE_CAT
+    tx_, ty_ = at(1.95, 1.1, 2.5)
+    stamp(tx_ - len(cat[0]) * k // 2, ty_ - len(cat) * k, cat, None, mus("orange"), k)
+    # Henk, on his stool down the end, his back to you; a reader at a table.
+    hx, hy = at(1.15, 0.0, 6.6)
+    stamp(hx - len(CAFE_HENK[0]) * k // 2, hy - len(CAFE_HENK) * k, CAFE_HENK, None,
+          mus("umber"), k)
+    rx, ry = at(-1.7, 0.75, 4.0)
+    stamp(rx - len(CAFE_READER[0]) * k // 2, ry - len(CAFE_READER) * k, CAFE_READER,
+          None, mus("tan"), k)
+    # Your table: the rug over it, right across the bottom of the room.
+    menu_y = height - 2
+    t_top = menu_y - max(6 * k, height // 5) - 1
+    for y in range(t_top, menu_y - 1):
+        for x in range(width):
+            r_, q_ = (y - t_top) // k, x // k
+            if y == menu_y - 2:
+                ch[y][x], co[y][x] = ("|" if x % 2 else "'"), mus("cream")   # fringe
+            elif r_ == 0 or y == menu_y - 3:
+                ch[y][x], co[y][x] = "=", mus("gold")
+            elif r_ == 1 or y == menu_y - 4:
+                ch[y][x], co[y][x] = ("<>"[q_ % 2]), mus("navy")
+            else:
+                # The field: deep red, a lozenge every so often in gold and
+                # blue, and the weave between.
+                dq, dr = (q_ % 12) - 6, (r_ - 2) % 4 - 2
+                ring = abs(dq) // 2 + abs(dr)
+                if ring == 0:
+                    ch[y][x], co[y][x] = "*", mus("gold")
+                elif ring == 1:
+                    ch[y][x], co[y][x] = "<>"[dq > 0], mus("navy")
+                elif ring == 2:
+                    ch[y][x], co[y][x] = ".", mus("gold")
+                else:
+                    ch[y][x], co[y][x] = (":" if (q_ + r_) % 2 else "."), mus("wine")
+    keys = {"g": CURB, "f": SNOW, "b": mus("gold") | rev, "j": mus("cream"),
+            "c": mus("brown"), "s": SMOKE, "p": STAR, "w": SNOW, "a": mus("tan"),
+            "o": mus("brown"), "m": mus("yellow")}
+    # The candle in its bottle, on the left.
+    flame = "(" if int(now * 5.0 + seed) % 3 else ")"
+    candle = [" %s " % flame, " | ", "/=\\", "|8|", "|_|"]
+    cpaint = [" f ", " w ", "jjj", "lll", "lll"]
+    keys["f"] = GOLD
+    keys["l"] = mus("leaf")
+    stamp(width // 6, t_top - 3 * k, candle, cpaint, keys, k)
+    keys["f"] = SNOW
+    # The beer mat, on the right, a line on it for every round.
+    mx = width - width // 5
+    tally = "".join("/" if (n + 1) % 5 == 0 else "|" for n in range(visit["rounds"]))
+    mat = [" .------. ", " |%-6s| " % tally[:6], " '------' "]
+    stamp(mx, t_top + k, mat, None, mus("red"), k)
+    # What you asked for, in front of you when it has come.
+    if visit["item"] is not None and not pouring:
+        art_, paint_ = CAFE_ART[visit["item"]]
+        stamp(width // 2 - len(art_[0]) * k // 2, t_top + 2 * k - len(art_) * k, art_,
+              paint_, keys, k)
+    # The name over it all, and what was said.
+    if k > 1:
+        _blocks(ch, co, 1, max(1, (width - blocks_width(cf["name"], k - 1)) // 2),
+                cf["name"], GOLD, k - 1, k - 1)
+    else:
+        _text(ch, co, 0, max(0, (width - len(cf["name"]) - 4) // 2),
+              "~ %s ~" % cf["name"], GOLD)
+    say = CAFE_POURING.get(visit["item"], "") if pouring else visit["say"]
+    say_y = t_top - 4 * k - 1
+    if say:
+        _text(ch, co, max(1, say_y), max(1, width // 2 - len(say) // 2),
+              say[:width - 2], BULB)
+    for y in (menu_y, menu_y + 1):
+        for x in range(width):
+            ch[y][x], co[y][x] = " ", 0
+    menu = "   ".join("%d %s $%d" % (n + 1, name.lower(), p)
+                      for n, (name, p, _) in enumerate(CAFE_MENU))
+    _text(ch, co, menu_y, max(0, (width - len(menu)) // 2), menu[:width], HUD)
+    return ch, co
+
+
+PARK_ODDS = 26        # one city block in this many is a car park
 PARK_DISTRICTS = ("downtown", "market", "docks", "old town", "residential")
 PARK_BAY = 2.6         # a parking bay's width along the row
 BAY_ROW = 16.0         # bays, aisle, bays: one double row, in world units along z
@@ -13525,6 +14245,9 @@ def draw_walls(ch, co, v, now):
                 # (In a blackout it is a dark front like the rest: its white
                 # is blank cells, which unpowered() leaves as they are.)
                 store_window(ch, co, v, sx, dist, u, f, r_lo, r_hi, st_)
+            cf_ = cafe_at(i, j, f)
+            if cf_ is not None:
+                cafe_window(ch, co, v, sx, dist, u, f, r_lo, r_hi, cf_, now)
             if (v.blackout and b["temple"] is None and not b["tree"]
                     and power_off(i, j, now)):
                 # The temple is candlelit anyway; everything else goes dark.
@@ -13955,6 +14678,10 @@ def collect_glow(v, now, wet):
                 # The store's window: white light out over the pavement.
                 p = face_point(i, j, f, CELL * 0.5, 1.8, 0.0)
                 _spill(glow, p[0], p[2], 5.0, SNOW)
+            if cafe_at(i, j, f) is not None:
+                # The cafe's windows: warm light out over the quay.
+                p = face_point(i, j, f, CELL * 0.5, 1.8, 0.0)
+                _spill(glow, p[0], p[2], 5.5, GOLD_DIM)
             tl_ = teller_at(i, j, f)
             if tl_ is not None:
                 # Her glass and her candle, whatever the weather, like a bulb.
@@ -28221,7 +28948,7 @@ def fire_near(x, z):
 # What goes out in a blackout: anything on a facade that is lit by the mains.
 LIGHT_PROPS = {"arcade", "museum", "aquarium", "bowling", "karaoke", "minigolf",
                "blade", "bulb",
-               "cinema", "diner", "exchange", "store",
+               "cinema", "diner", "exchange", "store", "cafe",
                "hung",
                "lanterns", "lobby", "marquee", "overdoor", "ramenfront", "clubdoor",
                "bass"}
@@ -28249,6 +28976,10 @@ def draw_props(ch, co, v, walls, now, wet):
             if st_ is not None:
                 w = face_point(i, j, f, CELL * 0.5, 0.4, FLOOR_H * 1.15 + 0.35)
                 props.append((_d2(v, w), "store", st_, w, (nx, nz)))
+            cf_ = cafe_at(i, j, f)
+            if cf_ is not None:
+                w = face_point(i, j, f, CELL * 0.5, 0.3, (CAFE_FASCIA + CAFE_BOARD) / 2)
+                props.append((_d2(v, w), "cafe", cf_, w, (nx, nz)))
             tl_ = teller_at(i, j, f)
             if tl_ is not None:
                 w = face_point(i, j, f, tl_["u"], FORTUNE_OUT, 0.0)
@@ -28415,6 +29146,8 @@ def draw_props(ch, co, v, walls, now, wet):
             draw_diner_sign(ch, co, v, walls, s, world, now)
         elif kind == "store":
             draw_store_sign(ch, co, v, walls, s, world, now)
+        elif kind == "cafe":
+            draw_cafe_front(ch, co, v, walls, s, world, now, wet)
         elif kind == "teller":
             draw_teller(ch, co, v, walls, s, world, now)
         elif kind == "tellerboard":
@@ -33131,6 +33864,10 @@ def venue_at(x, z):
         dx, dz = store_door(st)
         if (dx - x) ** 2 + (dz - z) ** 2 < CASINO_REACH ** 2:
             return "store", st
+    for cf in near_cafes(x, z, 14.0):
+        dx, dz = cafe_door(cf)
+        if (dx - x) ** 2 + (dz - z) ** 2 < CASINO_REACH ** 2:
+            return "cafe", cf
     for tl in near_tellers(x, z, 12.0):
         # Sat down at her table: walked up to from the street side of it.
         dx, dz = teller_spot(tl, FORTUNE_OUT + 1.2)
@@ -35087,6 +35824,7 @@ CHEAT_HIDDEN = [
     (".", "a flight", "flight"), ("z", "the museum", "museum"),
     ("Q", "the aquarium", "aquarium"), ("U", "the stadium", "stadium"),
     ("R", "a splashdown", "splashdown"), ("C", "the canals", "canals"),
+    ("B", "a brown cafe", "cafe"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -36152,6 +36890,8 @@ def find_place(x, z, kind):
         return _heli_spot(x, z)
     if kind == "canals":
         return _canal_spot(x, z)
+    if kind == "cafe":
+        return _cafe_spot(x, z)
     if kind == "splashdown":
         h = recovery_harbour(x, z) if COAST else None
         if h is None:
@@ -53843,6 +54583,7 @@ def main(stdscr):
     lemon = {"glasses": 0, "at": -1e9}   # the kid's best customer
     vendor = None               # the vending machine whose glass you are at
     tiki = None                 # sat at a beach bar: your tab, for this visit
+    kroeg = None                # and at a brown cafe's table by the window
     shopping = None             # in a corner store: what is in your bag, this visit
     told = None                 # at the fortune teller's table: this reading
     ride = None                 # up on the pier's wheel: {"pier", "t0"}
@@ -54869,6 +55610,11 @@ def main(stdscr):
             elif (shopping is not None and venue is not None
                   and ord("1") <= key < ord("1") + len(STORE_ITEMS)):
                 note, note_at = store_buy(shopping, key - ord("1"), wallet, now), now
+            elif (kroeg is not None and venue is not None
+                  and ord("1") <= key < ord("1") + len(CAFE_MENU)):
+                said = cafe_order(kroeg, key - ord("1"), wallet, now)
+                if said:
+                    note, note_at = said, now
             elif (tiki is not None and venue is not None
                   and ord("1") <= key < ord("1") + len(TIKI_DRINKS)):
                 said = tiki_order(tiki, key - ord("1"), wallet, now)
@@ -54876,6 +55622,7 @@ def main(stdscr):
                     note, note_at = said, now
             elif ((wheel is not None or at_arcade or at_bar is not None or at_bowl
                    or at_kara or at_golf or at_pool or tiki is not None or at_mission
+                   or kroeg is not None
                    or at_stadium
                    or shopping is not None or told is not None)
                   and key in (ord("z"), ord("Z"))):
@@ -55703,6 +56450,10 @@ def main(stdscr):
             tiki = None                 # and off the stool: a new tab next time
         elif tiki is None or tiki["seed"] != venue[1]["seed"]:
             tiki = dict(new_tiki(venue[1]["seed"]), seed=venue[1]["seed"])
+        if venue is None or venue[0] != "cafe":
+            kroeg = None                # up from the table: a new mat next time
+        elif kroeg is None or kroeg["seed"] != venue[1]["seed"]:
+            kroeg = new_cafe_visit(venue[1], now)
         # Paying for what you came in for, once a visit: a seat at the
         # pictures, the club's cover, the bowl, the coffee.
         here = None
@@ -56015,6 +56766,10 @@ def main(stdscr):
             ch, co = render_fortune(venue[1], told, width, height, now,
                                     big_scale(width, height))
             hud = FORTUNE_HUD % (venue[1]["name"].title(), FORTUNE_COST)
+        elif venue is not None and venue[0] == "cafe" and kroeg is not None:
+            ch, co = render_cafe(venue[1], kroeg, width, height, now,
+                                 big_scale(width, height))
+            hud = CAFE_HUD % venue[1]["name"].title()
         elif venue is not None and venue[0] == "beachbar" and tiki is not None:
             ch, co = render_tiki(venue[1], tiki, width, height, now)
             hud = TIKI_HUD % (TIKI_NAMES[venue[1]["seed"] % len(TIKI_NAMES)].lower(),
