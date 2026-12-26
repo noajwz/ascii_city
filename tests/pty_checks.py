@@ -682,6 +682,23 @@ def cases(run, report):
         print("    not at the stall, or no flowers, or not out again")
         fm_ok = False
     ok &= fm_ok
+    # The canal tour: ctrl-a T stands you on the quay by the boat; a step to the
+    # edge and you are aboard, $10, the skipper says hello, a and d look round,
+    # and x has her put you off at the stage again.
+    vt_st, vt_out = run([(F1, .5), (b"\x01T", 2.0), (b"w", .6), (b"w", .8),
+                         (b"", 3.0), (b"d", .4), (b"a", .4), (b"x", 1.5)],
+                        cols=160, rows=45)
+    vt_plain = ANSI.sub(b"", vt_out).decode("utf-8", "replace")
+    vt_ok = report("the canal tour: aboard off the quay, hello, a look, off again",
+                   vt_st, vt_out)
+    if vt_ok and vt_out and not ("-> the canal tour" in vt_plain
+                                 and "she casts off" in vt_plain
+                                 and "a canal tour" in vt_plain
+                                 and "Goedenavond" in vt_plain
+                                 and "puts you off at the stage" in vt_plain):
+        print("    not aboard, or no hello, or not off again")
+        vt_ok = False
+    ok &= vt_ok
     # The canals frozen: snow from the panel (w six times round to it), ctrl-a C
     # to a quay, a sidestep or two off it onto the ice, and a push down it.
     fz_st, fz_out = run([(F1, .5)] + [(b"w", .25)] * 6 + [(b"\x01C", 2.0)]

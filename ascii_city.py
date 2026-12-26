@@ -2148,6 +2148,9 @@ def draw_canal_things(ch, co, v, walls, now, wet):
         row = canal_market(i0)
         if row:
             draw_market(ch, co, v, walls, row, now, wet)
+        st = vaart_stage(canal_home(i0)[0])
+        if st is not None and st["i0"] == i0:
+            draw_vaart_stage(ch, co, v, walls, st, now, wet)
         if v.ice >= SKATE_ON:
             draw_skaters(ch, co, v, walls, xa, xb, za, zb, i0, now)
 
@@ -2202,6 +2205,10 @@ def draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
     going up. As points in the world, not a sprite: looked at from a quay
     you see one end-on, and a picture of its side would be wrong."""
     row = canal_market(i0)
+    home = canal_home(i0)
+    stage = vaart_stage(home[0]) if home is not None else None
+    if stage is not None and stage["i0"] != i0:
+        stage = None
     for side, x in ((0, xa + 1.3), (1, xb - 1.3)):
         z = za + 3.0
         slot = 0
@@ -2219,6 +2226,9 @@ def draw_houseboats(ch, co, v, walls, xa, xb, za, zb, i0, now, wet):
                     z0 < row[-1]["z1"] + 1.0
                     and z0 + CANAL_BOAT_L > row[0]["z0"] - 1.0):
                 continue                        # where the flower stalls are moored
+            if stage is not None and stage["side"] == side and (
+                    z0 < stage["z1"] + 4.0 and z0 + CANAL_BOAT_L > stage["z0"] - 4.0):
+                continue                        # nor where the tour boat lies
             draw_houseboat(ch, co, v, walls, x, z0, z0 + CANAL_BOAT_L, m, now, wet)
 
 
@@ -3619,6 +3629,691 @@ def render_market(st, visit, width, height, now, k=1):
         menu = menu.replace(" tulpen", "")
     _text(ch, co, menu_y, max(0, (width - len(menu)) // 2), menu[:width], HUD)
     return ch, co
+
+
+# --- the canal boat tour --------------------------------------------------------------
+# Asked for on 2026-12-26, the last of the boat ideas for the canals: "build the canal
+# boat tour, and have the boat wave the dutch flag if possible". Each quarter has a
+# landing stage on one of its quays, a ticket booth on it and a tour boat moored
+# alongside - long and low, a glass roof over her, the flag at her bow. Walk to the
+# edge of the quay by her and you are aboard: she pulls out, goes down to the river,
+# up each of the other canals and round at the head of it, back, and up her own and
+# round, and in to the stage again, the skipper talking all the way. From the bench
+# you see the real canals go by through her glass, the flag flying at the bow.
+VAART_FEE = 10           # a tour
+VAART_L = 9.0            # the boat, long
+VAART_B = 2.2            # and across
+VAART_SPEED = 4.0        # units a second, under way
+VAART_TURN = 0.32        # radians a second she comes round, at most
+VAART_DT = 0.1           # the step her way round is worked out in, seconds
+VAART_REACH = 1.6        # how near the quay's edge by her before you are aboard
+VAART_SEEN = 110.0       # how far off she and her stage are drawn
+VAART_EYE = 1.25         # your eye, on her bench, over the water
+VAART_SAY = 7.0          # seconds something the skipper says on the way stays up
+VAART_GAP = 9.0          # and between the things he says in the quiet stretches
+VAART_NAMES = ["DE ZILVERMEEUW", "PRINSES PIETJE", "LIEVE LOTJE", "DE AMSTELSTER",
+              "WILLEMIENTJE", "DE GOUDEN EEUW", "KLEINE KEES", "DE GRACHTENGORDEL"]
+VAART_SKIPPERS = ["JOOST", "MARIEKE", "KEES", "FENNA", "SANDER", "ANOUK"]
+VAART_HELLO = ("Goedenavond, and welcome aboard the %s! I am %s, your skipper. "
+              "Hands inside the boat, please.")
+VAART_LINES = [
+    "See the hook at the top of every house? The stairs are too narrow for a sofa. "
+    "So the sofa goes in through the window.",
+    "Houses were taxed on how wide they were. So - they are not wide.",
+    "The gables: a step, a bell, a point. You could tell a rich man by his gable. "
+    "And a show-off.",
+    "Some of the houses lean forward. On purpose - for the hoist. Some lean back. "
+    "Not on purpose.",
+    "Every year they fish thousands of bikes out of the canals. Every year the bikes "
+    "go back in.",
+    "Houseboats. No garden, but the view changes when you forget to tie up.",
+    "Every houseboat has a cat. It is not the law. It should be.",
+    "The canal is three metres deep: one of water, one of mud and one of bicycles.",
+    "Wave at the people on the bridge! They are tourists too. They paid nothing. "
+    "We feel sorry for them.",
+    "In the winter it freezes, and the whole city goes skating. Then I have a "
+    "very expensive bench.",
+    "People ask me, is the water clean? I say: the fish are happy. I do not ask the "
+    "fish.",
+]
+VAART_BRIDGE = ["Hoofd omlaag - heads down! Bridge number %d.",
+               "Bridge number %d. Duck, please. Not the bird.",
+               "Under we go - bridge number %d. Mind the hair.",
+               "Bridge number %d. Only twelve hundred more to go."]
+VAART_PIVOT = ("And now she turns round, right here. Ten centimetres either side. "
+              "Applause is welcome.")
+VAART_RIVER = ("Out on the river now. The rest of the city over there - very nice, "
+              "no canals. We feel sorry for them.")
+VAART_RIVER_AGAIN = "Back out on the river - hold on to your hats."
+VAART_CAFE = ("On your %s, the brown cafe %s. Henk has been on that stool since before "
+             "they had the stool.")
+VAART_MARKET = ("On your %s, the flower market. The stalls float, so the rent is low. "
+               "The tulips, not so much.")
+VAART_HOME = "And here we are, home again. Dank je wel! Mind the step - and the bikes."
+VAART_RAIN = ("Rain on the glass. The best way to see it - the canals were made "
+              "for rain.")
+VAART_SNOW = "Snow on the glass! If it lies, she is frozen in and I am out of a job."
+VAART_ICE = "the canals are frozen - the boat is iced in, no tours till the thaw"
+VAART_HUD = " the %s, a canal tour  -  a d look round  -  x off at the stage  -  q quit"
+VAART_FLAG = ("red", "white", "royal")           # the Dutch flag, from the top
+_vaart_cache = {}
+_vaart_plan_cache = {}
+_vaart_out = [None]      # the quarter whose boat you are out in, if any
+
+
+def quarter_canals(ci):
+    """The canals of the quarter whose middle is column ci, west to east:
+    (west x, east x, south z, north z, first column) each."""
+    return sorted(c for c in canals_about(ci * CELL, 0.0, CANAL_HALF * CELL)
+                  if (canal_home(c[4]) or (None,))[0] == ci)
+
+
+def vaart_stage(ci):
+    """The landing stage of the canal quarter whose middle is column ci, worked
+    out once: on a quay of a canal without the flower market if there is one,
+    in the stretch between two bridges nearest the river that she fits, on the
+    side away from the brown cafe. {"ci", "i0", "side", "x", "z0", "z1",
+    "door", "into", "seed", "name", "skipper"}, or None."""
+    if ci in _vaart_cache:
+        return _vaart_cache[ci]
+    _evict(_vaart_cache, 500)
+    _vaart_cache[ci] = hit = None       # asking venue_at() below comes back here
+    cans = [c for c in quarter_canals(ci) if vaart_mouth_open(c)]
+    pick = [c for c in cans if not canal_market(c[4])] or cans
+    if pick:
+        xa, xb, za, zb, i0 = pick[_mix(ci, 0, 7401) % len(pick)]
+        s = far_shore(i0)
+        runs, run = [], []
+        cols = range(int(xa // CELL), int(xb // CELL))
+        for j in range(s - CANAL_DEEP + 1, s + 2):
+            if (j <= s and not _is_road(j, ZP, 137)
+                    and all(canal_at(i, j) for i in cols)):
+                run.append(j)
+                continue
+            if run:
+                runs.append(run)
+            run = []
+        runs.sort(key=lambda r_: -r_[-1])           # nearest the river first
+        cf = canal_cafe(i0)
+        row = canal_market(i0)
+        cafe_side = None if cf is None else (1 if cf["f"] == 0 else 0)
+        sides = (0, 1) if cafe_side != 0 else (1, 0)
+        for run in runs:
+            if len(run) * CELL < VAART_L + 6.0:
+                continue
+            z1 = (run[-1] + 1) * CELL - 3.0             # her bow to the river
+            z0 = z1 - VAART_L
+            for side in sides:
+                if row and row[0]["side"] == side and (
+                        z0 < row[-1]["z1"] + 2.0 and z1 > row[0]["z0"] - 2.0):
+                    continue
+                q = xa - 0.4 if side == 0 else xb + 0.4     # the quay's edge
+                door = (q, (z0 + z1) * 0.5)
+                if cf is not None:
+                    dx, dz = cafe_door(cf)
+                    if (dx - door[0]) ** 2 + (dz - door[1]) ** 2 < 8.0 ** 2:
+                        continue
+                # Where she leaves you, three steps back: somewhere to stand,
+                # and not some other door - a cathedral fronts one quay.
+                sx = q - (1.0 if side == 0 else -1.0) * 3.0
+                if not can_stand(sx, door[1]) or any(
+                        venue_at(sx + d, door[1]) is not None
+                        for d in (-1.0, 0.0, 1.0)):
+                    continue
+                m = _mix(ci, 1, 7403)
+                hit = {"ci": ci, "i0": i0, "side": side,
+                       "x": xa + 1.3 if side == 0 else xb - 1.3,
+                       "z0": z0, "z1": z1, "door": door,
+                       "into": 1.0 if side == 0 else -1.0,
+                       "seed": m % 9973, "name": VAART_NAMES[m % len(VAART_NAMES)],
+                       "skipper": VAART_SKIPPERS[(m >> 7) % len(VAART_SKIPPERS)]}
+                break
+            if hit is not None:
+                break
+    _vaart_cache[ci] = hit
+    return hit
+
+
+def vaart_mouth_open(c):
+    """Whether a boat can get out of this canal onto the river: no pier off
+    the bank across its mouth, as there is here and there."""
+    j0, i0, i1 = int(c[3] // CELL), int(c[0] // CELL), int(c[1] // CELL)
+    return not any(pier_at(i, j) for i in range(i0 - 1, i1 + 1)
+                   for j in range(j0 - 1, j0 + PIER_LEN + 1))
+
+
+def near_vaart_stages(x, z, reach):
+    """The landing stages whose quay's edge is within reach."""
+    seen = set()
+    for _, _, _, _, i0 in canals_about(x, z, reach + CANAL_HALF * CELL):
+        home = canal_home(i0)
+        if home is None or home[0] in seen:
+            continue
+        seen.add(home[0])
+        st = vaart_stage(home[0])
+        if st is not None:
+            dx, dz = st["door"]
+            if (dx - x) ** 2 + (dz - z) ** 2 < reach * reach:
+                yield st
+
+
+def vaart_spot(st):
+    """On the quay a few steps back from her, facing her: a step forward is
+    the edge, and aboard - where the tour leaves you, too."""
+    q, z = st["door"]
+    return q - st["into"] * 3.0, z, math.atan2(st["into"], 0.0)
+
+
+def _vaart_spot(x, z):
+    """The nearest landing stage's quay, for the checks' jump."""
+    best = None
+    i0 = int(x / CELL + BIG) - BIG
+    for k in range(i0 // CANAL_GAP - 3, i0 // CANAL_GAP + 4):
+        home = canal_home(k * CANAL_GAP + CANAL_GAP // 2)
+        if home is None:
+            continue
+        st = vaart_stage(home[0])
+        if st is None:
+            continue
+        px, pz, yaw = vaart_spot(st)
+        d = (px - x) ** 2 + (pz - z) ** 2
+        if can_stand(px, pz) and d >= CHEAT_SKIP ** 2 and (best is None or d < best[0]):
+            best = (d, px, pz, yaw)
+    return None if best is None else best[1:]
+
+
+def _vaart_river_z(x):
+    """Her way along the river past the quarter: a little out from the far
+    bank, and further where a pier comes out from it."""
+    i = int(x / CELL + BIG) - BIG
+    lo, hi = river_span(i)
+    z = lo + 2.2
+    for ii in range(i - 3, i + 4):
+        lo_ = river_span(ii)[0]
+        js = [j for j in range(int(lo_) + 1, int(lo_) + PIER_LEN + 1)
+              if pier_at(ii, j)]
+        if js:                          # half a cell clear of the end of it
+            z = max(z, js[-1] + 1.6)
+    return min(z, max(lo + 1.5, hi - 1.0)) * CELL
+
+
+def _vaart_mouth_z(c):
+    """Out of a canal's mouth far enough to turn along the river: past the
+    bank either side of it, which is not always where the canal ends, and
+    short of the other side."""
+    i0, i1 = int(c[0] // CELL), int(c[1] // CELL)
+    spans = [river_span(i) for i in range(i0 - 1, i1 + 1)]
+    near = max(math.floor(lo) + 1 for lo, _ in spans) * CELL + 2.5
+    far = min(math.ceil(hi) for _, hi in spans) * CELL - 2.5
+    return max(c[3] + 3.0, min(near, far))
+
+
+def vaart_waypoints(st):
+    """Where she steers for, in order: (x, z, how near counts as there). Out
+    from the stage and down her canal to the river; along it to each of the
+    others, up it to its head - where the next one is behind her, so she
+    turns round - and back out; then home, up her own canal and round, and in
+    alongside the stage."""
+    cans = [c for c in quarter_canals(st["ci"]) if vaart_mouth_open(c)]
+    own = [c for c in cans if c[4] == st["i0"]][0]
+    xc = (own[0] + own[1]) * 0.5
+    zm = (st["z0"] + st["z1"]) * 0.5
+    wps = [(xc, zm + 5.0, 2.0), (xc, own[3] - 3.0, 2.0),
+           (xc, _vaart_mouth_z(own), 2.0)]
+    east = sorted(c for c in cans if c[0] > own[0])
+    west = sorted((c for c in cans if c[0] < own[0]), reverse=True)
+
+    def along(x0, x1):
+        # Along the river from one canal's mouth towards the next, a point every
+        # eight units, turning in from ten short of it.
+        sgn = 1.0 if x1 > x0 else -1.0
+        x = x0 + sgn * 10.0
+        while (x1 - sgn * 10.0 - x) * sgn > 0.0:
+            wps.append((x, _vaart_river_z(x), 3.0))
+            x += sgn * 8.0
+        x = x1 - sgn * 10.0
+        wps.append((x, _vaart_river_z(x), 2.5))
+
+    def up(c, last=False):
+        cx = (c[0] + c[1]) * 0.5
+        wps.append((cx, _vaart_mouth_z(c), 1.5))    # the mouth
+        wps.append((cx, c[3] - 4.0, 1.5))           # in
+        wps.append((cx, c[2] + 10.0, 1.5))          # the head: round
+        if not last:
+            wps.append((cx, c[3] - 4.0, 1.5))
+            wps.append((cx, _vaart_mouth_z(c), 1.5))  # and out again
+        return cx
+
+    x = xc
+    for c in east + west:
+        cx = (c[0] + c[1]) * 0.5
+        along(x, cx)
+        x = up(c)
+    if east or west:
+        along(x, xc)
+    up(own, last=True)
+    wps.append((xc, zm - 7.0, 1.5))
+    wps.append((st["x"], zm, 0.3))                   # alongside
+    return wps
+
+
+def vaart_plan(st):
+    """Her whole way round, worked out once: steered for each waypoint in
+    turn at VAART_DT a step, coming round at VAART_TURN at most and slowing the
+    further off her heading the next one is - so she sweeps round a corner,
+    and turns where she is when it is behind her. {"pts": [(x, z, heading)]
+    every VAART_DT, "T": how long it takes, "events": [(t, kind, arg)]}."""
+    hit = _vaart_plan_cache.get(st["i0"])
+    if hit is not None:
+        return hit
+    _evict(_vaart_plan_cache, 200)
+    wps = vaart_waypoints(st)
+    x, z, h = st["x"], (st["z0"] + st["z1"]) * 0.5, 0.0
+    pts = [(x, z, h)]
+    t, k, dt = 0.0, 0, VAART_DT
+    while k < len(wps) and t < 1200.0:
+        tx, tz, r = wps[k]
+        d = math.hypot(tx - x, tz - z)
+        if d < r:
+            k += 1
+            continue
+        diff = _wrap_pi(math.atan2(tx - x, tz - z) - h)
+        h += max(-VAART_TURN * dt, min(VAART_TURN * dt, diff))
+        sp = VAART_SPEED * max(0.0, math.cos(diff)) ** 3
+        sp *= min(1.0, 0.25 + t / 6.0)               # casting off
+        if k == len(wps) - 1:
+            sp *= min(1.0, 0.1 + d / 12.0)           # and coming in
+        x += math.sin(h) * sp * dt
+        z += math.cos(h) * sp * dt
+        t += dt
+        pts.append((x, z, h))
+    while abs(_wrap_pi(h)) > 0.01 and t < 1300.0:   # square to the quay
+        h -= max(-VAART_TURN * dt, min(VAART_TURN * dt, _wrap_pi(h)))
+        t += dt
+        pts.append((x, z, h))
+    hit = {"pts": pts, "T": t, "events": _vaart_events(st, pts)}
+    _vaart_plan_cache[st["i0"]] = hit
+    return hit
+
+
+def vaart_pose(plan, t):
+    """(x, z, heading) t seconds into the tour."""
+    pts = plan["pts"]
+    f = max(0.0, min(len(pts) - 1.0, t / VAART_DT))
+    n = min(len(pts) - 2, int(f))
+    if n < 0:
+        return pts[0]
+    a, b = pts[n], pts[n + 1]
+    u = f - n
+    return (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u,
+            a[2] + _wrap_pi(b[2] - a[2]) * u)
+
+
+def _vaart_under(x, z):
+    """Is this a bridge over the water - one she goes under."""
+    i, j = int(x / CELL + BIG) - BIG, int(z / CELL + BIG) - BIG
+    return water_at(i, j) and deck_at(i, j)
+
+
+def _vaart_events(st, pts):
+    """What the skipper says when, along her way: the bridges, counted; going
+    round at the head of a canal; out on the river; the brown cafes and the
+    flower market as she passes, on whichever side they are; and home."""
+    out = [(0.0, "hello", None)]
+    n_bridge = 0
+    was_under = was_river = turning = False
+    rivers = 0
+    left = -1e9
+    seen = {}
+    goes = [("cafe", cafe_door(cf), cf["name"])
+            for cf in (canal_cafe(c[4]) for c in quarter_canals(st["ci"]))
+            if cf is not None]
+    for c in quarter_canals(st["ci"]):
+        row = canal_market(c[4])
+        if row:
+            goes.append(("market", row[len(row) // 2]["door"], None))
+    for n in range(0, len(pts) - 1, 3):
+        x, z, h = pts[n]
+        t = n * VAART_DT
+        under = _vaart_under(x, z)
+        if under and not was_under:
+            n_bridge += 1
+            out.append((t, "bridge", n_bridge))
+        was_under = under
+        i, j = int(x / CELL + BIG) - BIG, int(z / CELL + BIG) - BIG
+        river = river_at(i, j)
+        if river and not was_river and t - left > 5.0:
+            out.append((t + 1.0, "river", rivers))
+            rivers += 1
+        if was_river and not river:
+            left = t                            # back into a canal
+        was_river = river
+        nx, nz, nh = pts[min(len(pts) - 1, n + 3)]
+        spin = abs(_wrap_pi(nh - h)) / (3 * VAART_DT)
+        moved = math.hypot(nx - x, nz - z) / (3 * VAART_DT)
+        now_turning = spin > 0.2 and moved < 0.6 and not river
+        if now_turning and not turning and t > 20.0:
+            out.append((t, "pivot", None))
+        turning = now_turning
+        for kind, (gx, gz), arg in goes:
+            d = math.hypot(gx - x, gz - z)
+            if d < 16.0 and (kind, gx, gz) not in seen:
+                lat = (gx - x) * math.cos(h) - (gz - z) * math.sin(h)
+                seen[(kind, gx, gz)] = True
+                out.append((t, kind, ("right" if lat > 0 else "left", arg)))
+    end = len(pts) * VAART_DT
+    out.append((max(0.0, end - 14.0), "home", None))
+    out.sort(key=lambda e: e[0])
+    # One thing at a time: what overlaps the last thing said goes, unless it
+    # matters more - a cafe going by over a bridge's count. Squaring up to the
+    # quay at the end is not a turn worth a word.
+    rank = {"hello": 5, "home": 4, "cafe": 3, "market": 3, "pivot": 2, "river": 1,
+            "bridge": 0}
+    kept = []
+    for e in out:
+        if e[1] == "pivot" and e[0] > end - 16.0:
+            continue
+        if kept and e[0] < kept[-1][0] + VAART_SAY:
+            if rank[e[1]] > rank[kept[-1][1]] and kept[-1][1] != "hello":
+                kept[-1] = e
+            continue
+        kept.append(e)
+    return kept
+
+
+def vaart_said(st, plan, t, wet, snow):
+    """What the skipper is saying t seconds into the tour."""
+    ev = None
+    for e in plan["events"]:
+        if e[0] <= t < e[0] + VAART_SAY:
+            ev = e
+    if ev is None:
+        busy = [e[0] for e in plan["events"] if e[0] <= t]
+        last = max(busy) + VAART_SAY if busy else 0.0
+        if t - last < 1.5:
+            return ""
+        n = int((t - last) / VAART_GAP)
+        if n % 2:
+            return ""                               # a quiet moment, now and then
+        if n == 0 and snow > 0.2:
+            return VAART_SNOW
+        if n == 0 and wet > 0.2:
+            return VAART_RAIN
+        return VAART_LINES[(int(last) // 7 + n // 2 + st["seed"]) % len(VAART_LINES)]
+    kind, arg = ev[1], ev[2]
+    if kind == "hello":
+        return VAART_HELLO % (st["name"].title(), st["skipper"].title())
+    if kind == "bridge":
+        return VAART_BRIDGE[(arg + st["seed"]) % len(VAART_BRIDGE)] % arg
+    if kind == "pivot":
+        return VAART_PIVOT
+    if kind == "river":
+        return VAART_RIVER if arg == 0 else VAART_RIVER_AGAIN
+    if kind == "cafe":
+        return VAART_CAFE % (arg[0], arg[1].title())
+    if kind == "market":
+        return VAART_MARKET % arg[0]
+    return VAART_HOME
+
+
+def draw_vaart_stage(ch, co, v, walls, st, now, wet):
+    """The landing stage: the ticket booth on the quay with RONDVAART over it,
+    the gangplank, and the boat alongside unless she is out with you."""
+    q, zm = st["door"]
+    if (q - v.x) ** 2 + (zm - v.z) ** 2 > VAART_SEEN ** 2:
+        return
+    dark = v.blackout and power_off(st["i0"], int(zm // CELL), now)
+    into = st["into"]
+    bx, bz = q - into * 2.6, st["z0"] - 1.6          # the booth, past her stern
+    for dx in (-0.8, 0.8):
+        for dz in (-0.8, 0.8):
+            for y in (0.4, 0.9, 1.4, 1.9):
+                put_point(ch, co, v, walls, bx + dx, y, bz + dz, "|", WOOD)
+    for k in range(9):
+        t = k / 8.0
+        for dz in (-0.9, 0.9):
+            put_point(ch, co, v, walls, bx - 0.9 + 1.8 * t, 2.3, bz + dz, "_", ROU_RED)
+        for dx in (-0.9, 0.9):
+            put_point(ch, co, v, walls, bx + dx, 2.3, bz - 0.9 + 1.8 * t, "_", ROU_RED)
+    if not dark:
+        for dz in (-0.4, 0.0, 0.4):                 # its window, to the water
+            put_point(ch, co, v, walls, bx + into * 0.85, 1.25, bz + dz, "#", BULB)
+    pr = v.project(bx, 3.3, bz)
+    if pr is not None and pr[2] < 60.0:
+        for k, c in enumerate(" RONDVAART "):
+            put_cell(ch, co, v, walls, int(round(pr[0])) - 5 + k, int(round(pr[1])),
+                     pr[2], c, ROU_BLACK if dark else GOLD)
+        if pr[2] < 22.0:
+            sign = " CANAL TOURS $%d " % VAART_FEE
+            for k, c in enumerate(sign):
+                put_cell(ch, co, v, walls, int(round(pr[0])) - len(sign) // 2 + k,
+                         int(round(pr[1])) + 1, pr[2], c, SNOW)
+    if _vaart_out[0] == st["ci"]:
+        return                                      # she is out, with you aboard
+    for k in range(7):                              # the gangplank
+        for dz in (-0.5, 0.5):
+            put_point(ch, co, v, walls, q + into * (k / 6.0) * 1.4, 0.5, zm + dz, "=",
+                      WOOD)
+    draw_vaart_boat(ch, co, v, walls, st, now, wet, dark)
+
+
+def draw_vaart_boat(ch, co, v, walls, st, now, wet, dark):
+    """The tour boat moored at the stage: a long low hull, a white line along
+    her, the cabin all glass under its curved roof and lit warm inside, and at
+    the bow on its staff the flag, flying."""
+    x, z0, z1 = st["x"], st["z0"], st["z1"]
+    d = max(1.0, math.hypot(x - v.x, (z0 + z1) * 0.5 - v.z) - VAART_L * 0.5)
+    frozen = v.ice >= CANAL_ICE_SEEN
+    bob = 0.0 if frozen else 0.05 * math.sin(now * 0.9 + z0)
+    hull, glass = mus("royal"), mus("ice")
+    half = VAART_B * 0.5
+    step = min(0.45, max(0.1, d * 0.02))
+    z = z0
+    while z <= z1:
+        # To a point at the bow.
+        w = half * (1.0 - 0.8 * max(0.0, (z - (z1 - 2.0)) / 2.0))
+        for sgn in (-1.0, 1.0):
+            put_point(ch, co, v, walls, x + sgn * w, 0.3 + bob, z, "=", hull)
+            put_point(ch, co, v, walls, x + sgn * w, 0.58 + bob, z, "-", SNOW)
+        z += step
+    c0, c1 = z0 + 1.4, z1 - 2.3                     # the cabin
+    dy = min(0.3, max(0.1, d * 0.02))
+    z, n = c0, 0
+    while z <= c1:
+        post = n % 5 == 0
+        for sgn in (-1.0, 1.0):
+            xx = x + sgn * (half - 0.15)
+            y = 0.8
+            while y < 1.45:
+                if post:
+                    put_point(ch, co, v, walls, xx, y + bob, z, "|", SNOW)
+                elif not dark:
+                    put_point(ch, co, v, walls, xx, y + bob, z,
+                              "#" if _mix(int(z * 3.0), int(y * 5.0), 7405) % 5
+                              else ".",
+                              BULB)
+                y += dy
+            for q_ in range(4):                     # the curved glass roof
+                tq = q_ / 3.0
+                put_point(ch, co, v, walls, x + sgn * (half - 0.15) * (1.0 - tq),
+                          1.5 + 0.3 * math.sin(tq * math.pi * 0.5) + bob, z,
+                          "_" if q_ == 0 else "-", SNOW if v.cover > 0.3 else glass)
+        z += step * 1.3
+        n += 1
+    draw_world_flag(ch, co, v, walls, x, z1 - 0.4, bob, d, now)
+    pr = v.project(x, 1.95 + bob, (z0 + z1) * 0.5)
+    if pr is not None and pr[2] < 28.0:
+        name = " %s " % st["name"]
+        x0 = int(round(pr[0])) - len(name) // 2
+        for k, c in enumerate(name):
+            put_cell(ch, co, v, walls, x0 + k, int(round(pr[1])), pr[2], c, SNOW)
+
+
+def draw_world_flag(ch, co, v, walls, x, z, bob, d, now):
+    """The flag on its staff at the bow, red, white and blue, flying aft and
+    waving: a wave goes down it from the staff, more the further from it."""
+    for y in (0.6, 1.0, 1.4, 1.8, 2.2, 2.6, 3.0):
+        put_point(ch, co, v, walls, x, y + bob, z, "|", CONCRETE)
+    put_point(ch, co, v, walls, x, 3.15 + bob, z, "o", GOLD)
+    long_, high = 1.8, 0.9
+    sz = min(0.15, max(0.04, d * 0.012))
+    sy = min(0.12, max(0.04, d * 0.01))
+    rev = curses.A_REVERSE
+    u = sz
+    while u <= long_:
+        ph = u * 4.2 - now * 5.0
+        wave = math.sin(ph) * 0.11 * (u / long_)
+        fold = math.cos(ph) < -0.45
+        y = 0.0
+        while y < high:
+            col = mus(VAART_FLAG[min(2, int(y / high * 3.0))])
+            put_point(ch, co, v, walls, x + wave, 3.05 - y + bob + wave * 0.8,
+                      z - u, "#" if fold else " ", col if fold else col | rev)
+            y += sy
+        u += sz
+
+
+def draw_flag(ch, co, x0, y0, fw, sh, now, width, height):
+    """The flag in screen space, from aboard: its staff at x0, the flag out to
+    the right of it fw columns, three stripes of sh rows each, waving - solid
+    where it faces you, a fold in shadow where it turns away, the free end
+    fluttering."""
+    rev = curses.A_REVERSE
+    amp = max(0.6, sh * 0.55)
+    for c in range(fw):
+        ph = c * 0.55 - now * 5.5
+        f = (c + 1) / float(fw)
+        dy = int(round(math.sin(ph) * amp * f))
+        fold = math.cos(ph) < -0.4
+        for r in range(3 * sh):
+            if c >= fw - 2 and _mix(c, r, int(now * 9.0)) % 3 == 0:
+                continue                            # the free end, fluttering
+            x, y = x0 + 1 + c, y0 + r + dy
+            if 0 <= x < width and 0 <= y < height:
+                col = mus(VAART_FLAG[r // sh])
+                ch[y][x], co[y][x] = ("#", col) if fold else (" ", col | rev)
+
+
+def render_vaart(vt, width, height, now):
+    """Aboard, going round: the real canals from her bench, low over the
+    water, through her glass - the roof's ribs over you, the front window's
+    frame, the foredeck going out in front with the flag flying on its staff,
+    the backs of the others' heads along the bottom, and what the skipper says.
+    Under a bridge the arch closes over the top of the picture."""
+    st = vt["st"]
+    plan = vaart_plan(st)
+    t = now - vt["t0"]
+    x, z, h = vaart_pose(plan, t)
+    bob = 0.03 * math.sin(now * 1.3) + 0.015 * math.sin(now * 3.1)
+    v = View(x, z, h + vt["look"], width, height, eye=VAART_EYE + bob)
+    ch, co, wet = render_street(v, now)
+    if width < 40 or height < 14:
+        return ch, co, v
+    W, H = width, height
+    look = vt["look"]
+    off = int(math.sin(look) * W * 0.9)
+    mx = W // 2 - off
+    roof = max(2, int(H * 0.12))
+    sill = H - max(4, H // 7)
+    tip = int(H * 0.60)
+    if _vaart_under(x, z):
+        # Under the arch: brick over the top of the picture down to the curve
+        # of it, the far side's light through the opening, a drip or two.
+        for xx in range(W):
+            u = (xx - W * 0.5) / (W * 0.5)
+            edge = int(H * 0.40 - H * 0.26 * math.sqrt(max(0.0, 1.0 - u * u)))
+            for yy in range(0, max(0, edge)):
+                m = _mix(xx, yy, 7407)
+                brick = (yy % 2 == 0 and m % 5 == 0) or ((xx + (yy // 2) * 3) % 7 == 0)
+                ch[yy][xx], co[yy][xx] = ("#" if brick else " "), (BARK if brick else 0)
+            if 0 <= edge < H:
+                ch[edge][xx], co[edge][xx] = "~" if abs(u) < 0.95 else "|", CURB
+        for q_ in range(3):
+            m = _mix(q_, int(now * 2.0), 7409)
+            xx, yy = m % W, int(H * 0.15) + (int(now * 12.0) + m) % int(H * 0.4)
+            if 0 <= yy < H:
+                ch[yy][xx], co[yy][xx] = "'", RAIN
+    # The glass roof over you: its ribs going out to the sides, and the rain
+    # or the snow on it.
+    for yy in range(roof):
+        f = (yy + 1) / float(roof)
+        for q_ in range(1, 8):
+            xx = int(W * 0.5 + (W * q_ / 8.0 - W * 0.5) * (0.55 + 0.45 * f))
+            if 0 <= xx < W:
+                ch[yy][xx], co[yy][xx] = ":", CURB
+        if wet > 0.05 or v.snow > 0.05:
+            for xx in range(W):
+                m = _mix(xx, yy, int(now * 0.7))
+                if m % max(3, int(14 - 10 * max(wet, v.snow))) == 0:
+                    ch[yy][xx], co[yy][xx] = (("*", SNOW) if v.snow > wet
+                                              else (",", RAIN))
+    for xx in range(W):
+        ch[roof][xx], co[roof][xx] = "_", CURB
+    # The foredeck going out in front of the cabin, white at its edges.
+    hull = mus("royal")
+    for yy in range(tip, sill):
+        f = (yy - tip) / float(max(1, sill - tip))
+        hw = int(f * W * 0.17) + 1
+        for xx in range(mx - hw, mx + hw + 1):
+            if 0 <= xx < W:
+                edge = xx in (mx - hw, mx + hw)
+                ch[yy][xx] = ("/" if xx < mx else "\\") if edge else (
+                    "=" if (yy - tip) % 2 == 0 else "-")
+                co[yy][xx] = SNOW if edge else (hull if (yy - tip) % 2 == 0
+                                                else mus("navy"))
+    # The flag on its staff at the tip of the bow.
+    k = big_scale(W, H)
+    sh = max(1, H // 24)
+    fw = max(6, W // 11)
+    top = max(roof + 1, tip - 3 * sh - max(2, H // 12))
+    if 0 <= mx < W:
+        for yy in range(top, tip):
+            for q_ in range(max(1, k - 1)):
+                if 0 <= mx + q_ < W:
+                    ch[yy][mx + q_], co[yy][mx + q_] = "|", CONCRETE
+        ch[top - 1][mx], co[top - 1][mx] = "o", GOLD
+    draw_flag(ch, co, mx + max(0, k - 2), top, fw, sh, now, W, H)
+    # The window posts down her sides, at the edges of the picture.
+    for yy in range(roof + 1, sill):
+        for xx in (0, W - 1):
+            ch[yy][xx], co[yy][xx] = "|", CURB
+    # The others on the benches in front of you: the backs of their heads
+    # against the bottom of the window, one of them now and then holding up
+    # a phone, its screen lit.
+    heads = 4 if W >= 100 else 3
+    hw = 1 + k
+    for n in range(heads):
+        hx = int(W * (n + 0.5) / heads) + (_mix(n, st["seed"], 7411) % 7) - 3
+        m = _mix(n, st["seed"], 7413)
+        hair = (BARK, GOLD_DIM, ROU_BLACK, GOLD)[m % 4]
+        rows = (["." + "-" * (2 * hw - 1) + "."] + ["(" + " " * (2 * hw - 1) + ")"] * k
+                + ["\\" + "_" * (2 * hw - 1) + "/"])
+        for r, line in enumerate(rows):
+            yy = sill - len(rows) + r
+            for q_, g in enumerate(line):
+                xx = hx - hw + q_
+                if 0 <= xx < W and 0 <= yy < H:
+                    ch[yy][xx] = g
+                    co[yy][xx] = hair if g != " " else 0
+        if n == 1 and int(now / 11.0) % 2 == 0:
+            yy = sill - len(rows) - 2
+            for q_, g in enumerate("[" + "#" * (1 + k) + "]"):
+                xx = hx + hw + 1 + q_
+                if 0 <= xx < W and 0 <= yy < H:
+                    ch[yy][xx] = g
+                    co[yy][xx] = NEON[1 % len(NEON)][0] if g == "#" else CURB
+    for xx in range(W):                             # the sill, her side, inside
+        ch[sill][xx], co[sill][xx] = "=", hull
+        for yy in range(sill + 1, H):
+            ch[yy][xx], co[yy][xx] = ((("_" if yy % 2 else " "), WOOD)
+                                      if yy < H - 2 else (" ", 0))
+    say = vaart_said(st, plan, t, wet, v.snow)
+    if say:
+        lines = _wrap_words("%s: %s" % (st["skipper"], say), W - 4)[:2]
+        for n, line in enumerate(lines):
+            yy = H - len(lines) + n
+            _text(ch, co, yy, max(1, W // 2 - len(line) // 2), line, GOLD)
+    return ch, co, v
 
 
 PARK_ODDS = 26        # one city block in this many is a car park
@@ -34494,6 +35189,11 @@ def venue_at(x, z):
         dx, dz = st["door"]                     # at the quay's edge in front of it
         if (dx - x) ** 2 + (dz - z) ** 2 < MARKET_REACH ** 2:
             return "bloem", st
+    for st in near_vaart_stages(x, z, 10.0):
+        if _vaart_out[0] != st["ci"]:           # the quay's edge by the tour boat
+            dx, dz = st["door"]
+            if (dx - x) ** 2 + (dz - z) ** 2 < VAART_REACH ** 2:
+                return "rondvaart", st
     for tl in near_tellers(x, z, 12.0):
         # Sat down at her table: walked up to from the street side of it.
         dx, dz = teller_spot(tl, FORTUNE_OUT + 1.2)
@@ -36451,6 +37151,7 @@ CHEAT_HIDDEN = [
     ("Q", "the aquarium", "aquarium"), ("U", "the stadium", "stadium"),
     ("R", "a splashdown", "splashdown"), ("C", "the canals", "canals"),
     ("B", "a brown cafe", "cafe"), ("Y", "the flower market", "bloem"),
+    ("T", "the canal tour", "rondvaart"),
 ]
 CHEAT_TEST = 1                          # ctrl-a
 TEST_JUMPS = bool(os.environ.get("ASCII_CITY_TEST"))
@@ -37520,6 +38221,8 @@ def find_place(x, z, kind):
         return _cafe_spot(x, z)
     if kind == "bloem":
         return _market_spot(x, z)
+    if kind == "rondvaart":
+        return _vaart_spot(x, z)
     if kind == "splashdown":
         h = recovery_harbour(x, z) if COAST else None
         if h is None:
@@ -55219,6 +55922,7 @@ def main(stdscr):
     told = None                 # at the fortune teller's table: this reading
     ride = None                 # up on the pier's wheel: {"pier", "t0"}
     cruise = None               # aboard the cruise ship: {"h", "look"}
+    vaart = None                # on a canal tour: {"st", "t0", "look"}
     boat = None                 # at the wheel of a speedboat: a Boat
     sub = None                  # down in the submarine: a Sub
     rocket = None               # strapped into the rocket: a Spacecraft
@@ -55255,6 +55959,7 @@ def main(stdscr):
                 or metro is not None
                 or flight is not None or reading or poke is not None
                 or vendor is not None or ride is not None or cruise is not None
+                or vaart is not None
                 or boat is not None or fishing is not None or shop is not None
                 or trip is not None or sub is not None or rocket is not None
                 or train is not None or museum is not None or aquarium is not None
@@ -55531,6 +56236,7 @@ def main(stdscr):
                             flight = None
                             fishing = shop = trip = sub = rocket = None
                             _herring_out[0] = _pen_out[0] = _crewed[0] = None
+                            vaart, _vaart_out[0] = None, None
                             if kind == "eldrive":
                                 st_ = el_stairs_near(cam_x, cam_z, 6.0)
                                 if st_ is not None:
@@ -55852,6 +56558,16 @@ def main(stdscr):
                         cam_x, cam_z, yaw)
                     cruise = None
                     note, note_at = "a tender takes you back to the quay", now
+            elif vaart is not None and key not in (ord("q"), CHEAT_KEY):
+                if key in (curses.KEY_LEFT, ord("a"), ord("A")):
+                    vaart["look"] -= 0.14
+                elif key in (curses.KEY_RIGHT, ord("d"), ord("D")):
+                    vaart["look"] += 0.14
+                elif key in (27, ord("x"), ord("X")):
+                    # The skipper puts in at the stage for you.
+                    cam_x, cam_z, yaw = vaart_spot(vaart["st"])
+                    vaart, _vaart_out[0] = None, None
+                    note, note_at = "the skipper puts you off at the stage", now
             elif ride is not None and key not in (ord("q"), CHEAT_KEY):
                 # Nothing to do up there but look round.
                 if key in (curses.KEY_LEFT, ord("a"), ord("A")):
@@ -56765,6 +57481,11 @@ def main(stdscr):
                     cam_x, cam_z, yaw)
                 cruise = None
                 note, note_at = "back alongside - down the gangway", now
+        if (vaart is not None
+                and now - vaart["t0"] >= vaart_plan(vaart["st"])["T"] + 1.5):
+            cam_x, cam_z, yaw = vaart_spot(vaart["st"])
+            vaart, _vaart_out[0] = None, None
+            note, note_at = "back at the stage - mind the step, and the bikes", now
         if boat is not None:
             boat.step(now - boat.clock, now)
         if sub is not None:
@@ -57039,6 +57760,20 @@ def main(stdscr):
                 note, note_at = "all aboard - she casts off. a and d look round", now
             else:
                 note, note_at = "a cruise is $%d" % LINER_FEE, now
+            venue = None
+        if venue is not None and venue[0] == "rondvaart":
+            st_ = venue[1]
+            if canal_ice(now) >= CANAL_ICE_SEEN:
+                note, note_at = VAART_ICE, now
+            elif wallet.take(VAART_FEE):
+                vaart = {"st": st_, "t0": now, "look": 0.0}
+                _vaart_out[0] = st_["ci"]
+                fwd = side = spin = 0.0
+                autopilot = False
+                note, note_at = ("aboard the %s - she casts off. a and d look round"
+                                 % st_["name"].title()), now
+            else:
+                note, note_at = "a canal tour is $%d" % VAART_FEE, now
             venue = None
         # The sky deck: walking into the lobby is stepping into the lift.
         if lift is not None:
@@ -57492,6 +58227,9 @@ def main(stdscr):
         elif street and cruise is not None:
             ch, co, v = render_cruise(cruise["h"], cruise["look"], width, height, now)
             hud = LINER_HUD + launch_hint(v.x, v.z, now).strip()
+        elif street and vaart is not None:
+            ch, co, v = render_vaart(vaart, width, height, now)
+            hud = VAART_HUD % vaart["st"]["name"].title()
         elif street and ride is not None:
             if now - ride["t0"] >= SEA_WHEEL_RIDE:
                 ride = None

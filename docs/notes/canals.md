@@ -1,4 +1,4 @@
-# The canal quarter, its brown cafés, the ice, and the flower market
+# The canal quarter, its brown cafés, the ice, the flower market, and the boat tour
 
 Asked for on 2026-12-22, picked from a list of new parts of town ("The canal quarters sound
 very cool"). A quarter of canals, quays, little bridges and tall narrow gabled houses on the far
@@ -63,9 +63,9 @@ nearest canal, looking down it to the river (`_canal_spot()`). ctrl-a `C` for th
 is 9.0 ms a frame before and 9.1 after, every frame identical. In the quarter, 8 ms a frame at
 120x36 and 17 at 300x90; its own drawing about 1 ms.
 
-**Ideas offered for later**: a canal boat tour from a landing stage; the carillon at the hour;
-bikes ringing past along the quays. (The brown café, the frozen canals and the flower market
-were picked from this list on 2026-12-25 and are below.)
+**Ideas offered for later**: the carillon at the hour; bikes ringing past along the quays. (The
+brown café, the frozen canals and the flower market were picked from this list on 2026-12-25,
+and the canal boat tour on 2026-12-26; all four are below.)
 
 ## The brown café
 
@@ -185,3 +185,61 @@ Cost: nothing away from it. Walking along the quay past the stalls at 300x90, 23
 against 21.3 before.
 
 The skaters keep to the middle of the ice now, clear of the boats and stalls along each side.
+
+## The canal boat tour
+
+Asked for on 2026-12-26: "build the canal boat tour, and have the boat wave the dutch flag if
+possible". One landing stage per quarter, a long low glass-roofed tour boat alongside it with
+the Dutch flag at her bow, and a ride round every canal of the quarter and back. The names are
+`VAART_` / `vaart_` (a *rondvaart* is a canal tour) because `TOUR_` and `tour_` already belong
+to the walk round town.
+
+- **The stage** (`vaart_stage(ci)`, cached per quarter by its middle column): on a canal
+  without the flower market if there is one, in the stretch between bridges nearest the river
+  that she fits (every cell of the stretch a canal cell: the river's bank is ragged, and the
+  last row of a canal is sometimes river), on the quay away from the brown café. A side is
+  refused where the stalls are, within 8 of the café's door, or where the spot three steps
+  back from the edge is not somewhere to stand or is in front of some other door - a cathedral
+  fronts one quay. A canal is passed over altogether if a pier comes off the bank across its
+  mouth (`vaart_mouth_open()`), since she could not get out of it. Houseboats keep clear of
+  her berth (`draw_houseboats()`). The booth past her stern says RONDVAART in gold, and
+  CANAL TOURS $10 under it from nearer; her name is on her side from nearer still.
+- **The boat** (`draw_vaart_boat()`, world points like the houseboats): a royal blue hull
+  tapering to the bow, a white line along it, the cabin's windows lit, posts, the curved glass
+  roof, and **the flag** (`draw_world_flag()`) on a staff at the bow: three reverse-video
+  stripes, red, white and blue (`mus("red")`, `"white"`, `"royal"`), streaming aft and waving
+  down its length, with `#` where it folds. While you are out in her (`_vaart_out`) she is not
+  drawn at the stage.
+- **Her way round** (`vaart_waypoints()`, `vaart_plan()`, worked out once, about 5 ms): down
+  her canal to the river, along it a little out from the far bank (`_vaart_river_z()`,
+  half a cell past the end of any pier within three columns, and short of the other side), up
+  each other canal - east of hers first, then west - to its head and round, then home up her
+  own and round, and in alongside. Out of a mouth she goes past the bank either side before
+  turning (`_vaart_mouth_z()`), because where a canal ends is not always where the bank is.
+  It is simulated at `VAART_DT` steps: steering for the next waypoint, coming round at
+  `VAART_TURN` at most, slowing as she turns so that with the next point behind her she turns
+  almost on the spot, and squaring up to the quay at the end. Two canals take about 3.5
+  minutes, three about 6. A check plans every quarter for 80 quarters and asserts the hull,
+  middle and either side, is on water and off every pier the whole way, she never comes round
+  faster than she can, she reaches each canal's head and she ends alongside.
+- **What the skipper says** (`_vaart_events()`, `vaart_said()`): hello, then by where she is -
+  under a bridge (counting them), out on the river and back, turning at a canal's head, past
+  the brown café and the flower market (on your left or right), and "home" near the end - with
+  their lines from `VAART_LINES` in the quiet stretches, and a word about the rain or the snow.
+  Events are thinned by rank so that two never overlap (`VAART_SAY`).
+- **Aboard** (`render_vaart()`): the street renderer from her pose at `VAART_EYE`, rocking a
+  little, with the boat over it - the glass roof's ribs across the top with rain or snow on
+  the glass, the foredeck coming to a point, the flag at the bow in screen space
+  (`draw_flag()`, sized from the window so it is the same size for its window at any scale),
+  the window posts at the edges, the other passengers' heads along the sill (one holding a
+  phone up now and then), and the skipper's line at the bottom in gold. Under a bridge a brick
+  arch closes over the top of the picture, dripping.
+- **Walked into** like the flower stalls: within `VAART_REACH` of the quay's edge by her
+  (`venue_at()` gives `"rondvaart"`), $10 (`VAART_FEE`). Not when the canals are frozen
+  (`VAART_ICE`: she is iced in). `a` and `d` look round, `x` (or esc) has the skipper put you
+  off at the stage; at the end of the tour you are put off there anyway, three steps back
+  from the edge, facing her. A panel jump puts you ashore. Ctrl-a `T` for the checks.
+
+Cost: nothing outside the quarter - the 40-frame walk from the start is 16.7 ms a frame at
+240x70 before and after, every frame identical. At 300x90, 24 ms a frame on the quay by her
+and 26 aboard (worst 33).

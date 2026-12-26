@@ -212,7 +212,7 @@ for _, name, kind in ac.CHEAT_PLACES + ac.CHEAT_HIDDEN:
         # These are meant to put you nose to the door - and a club fronts an
         # alley on purpose, so there is nowhere to stand back to.
         continue
-    if kind in ("bank", "pier", "lake", "kiosk", "piertackle"):
+    if kind in ("bank", "pier", "lake", "kiosk", "piertackle", "rondvaart"):
         # probe() measures how far you could walk, and the whole point of these
         # is that they face water. Checked below on their own terms.
         continue
@@ -7455,6 +7455,156 @@ ac._big_screens[0] = True
 check("big (the flower stall): the name in block letters; z gives the small one back",
       ("~ %s ~" % mk_st_["name"]) not in mkbig_
       and ("~ %s ~" % mk_st_["name"]) in mkoff_)
+
+# The canal boat tour: a landing stage in every quarter, the boat alongside it,
+# and her way round the canals and back, worked out once.
+vs_n_, vs_bad_ = 0, []
+for k_ in range(-12, 12):
+    home_ = ac.canal_home(k_ * ac.CANAL_GAP + ac.CANAL_GAP // 2)
+    if home_ is None:
+        continue
+    st_ = ac.vaart_stage(home_[0])
+    if st_ is None:
+        if any(ac.vaart_mouth_open(c_) for c_ in ac.quarter_canals(home_[0])):
+            vs_bad_.append("no stage in quarter %d" % k_)
+        continue
+    vs_n_ += 1
+    for z_ in (st_["z0"], (st_["z0"] + st_["z1"]) / 2, st_["z1"]):
+        i_, j_ = int(st_["x"] // ac.CELL), int(z_ // ac.CELL)
+        if not ac.canal_at(i_, j_) or ac._is_road(j_, ac.ZP, 137):
+            vs_bad_.append("quarter %d: off the water or under a bridge" % k_)
+    row_ = ac.canal_market(st_["i0"])
+    if row_ and row_[0]["side"] == st_["side"] and (
+            st_["z0"] < row_[-1]["z1"] and st_["z1"] > row_[0]["z0"]):
+        vs_bad_.append("quarter %d: on top of the flower stalls" % k_)
+    sx_, sz_, _ = ac.vaart_spot(st_)
+    if not ac.can_stand(sx_, sz_) or ac.venue_at(sx_, sz_) is not None:
+        vs_bad_.append("quarter %d: nowhere to stand by her" % k_)
+    if ac.venue_at(*st_["door"]) != ("rondvaart", st_):
+        vs_bad_.append("quarter %d: the quay's edge does not take you aboard" % k_)
+    plan_ = ac.vaart_plan(st_)
+    pts_ = plan_["pts"]
+    for x_, z_, h_ in pts_:
+        for d_ in (0.0, 1.0, -1.0):
+            i_ = int((x_ + math.cos(h_) * d_) // ac.CELL)
+            j_ = int((z_ - math.sin(h_) * d_) // ac.CELL)
+            if not ac.water_at(i_, j_) or ac.pier_at(i_, j_):
+                vs_bad_.append("quarter %d: aground at %.0f,%.0f" % (k_, x_, z_))
+                break
+    for a_, b_ in zip(pts_, pts_[1:]):
+        if abs(ac._wrap_pi(b_[2] - a_[2])) > ac.VAART_TURN * ac.VAART_DT + 1e-6:
+            vs_bad_.append("quarter %d: comes round too fast" % k_)
+            break
+    for c_ in filter(ac.vaart_mouth_open, ac.quarter_canals(home_[0])):
+        head_ = ((c_[0] + c_[1]) / 2, c_[2] + 10.0)
+        if min(math.hypot(x_ - head_[0], z_ - head_[1]) for x_, z_, _ in pts_) > 3.0:
+            vs_bad_.append("quarter %d: never up the canal at %d" % (k_, c_[4]))
+    end_ = pts_[-1]
+    if (math.hypot(end_[0] - st_["x"], end_[1] - (st_["z0"] + st_["z1"]) / 2) > 0.5
+            or abs(ac._wrap_pi(end_[2])) > 0.02):
+        vs_bad_.append("quarter %d: not back alongside" % k_)
+    if not 60.0 < plan_["T"] < 480.0:
+        vs_bad_.append("quarter %d: a %.0f s tour" % (k_, plan_["T"]))
+    ev_ = plan_["events"]
+    if (ev_[0][1] != "hello" or ev_[-1][1] != "home"
+            or any(b_[0] - a_[0] < ac.VAART_SAY for a_, b_ in zip(ev_, ev_[1:]))
+            or not any(e_[1] == "bridge" for e_ in ev_)):
+        vs_bad_.append("quarter %d: what the skipper says %s"
+                       % (k_, [e_[1] for e_ in ev_]))
+check("a canal tour from every quarter: the stage on a quay, and her way round every "
+      "canal - on the water, round at each head, and back alongside",
+      vs_n_ >= 10 and not vs_bad_, "%d; %s" % (vs_n_, vs_bad_[:3]))
+vs_sp_ = ac.find_place(x0, z0, "rondvaart")
+vs_st_ = min((ac.vaart_stage(ac.canal_home(c_[4])[0])
+              for c_ in ac.canals_about(vs_sp_[0], vs_sp_[1], 60.0)),
+             key=lambda s_: math.hypot(s_["door"][0] - vs_sp_[0],
+                                       s_["door"][1] - vs_sp_[1]))
+vs_plan_ = ac.vaart_plan(vs_st_)
+check("the jump stands you on the quay by her, a step short of the edge",
+      ac.can_stand(*vs_sp_[:2]) and ac.venue_at(*vs_sp_[:2]) is None
+      and ac.venue_at(vs_sp_[0] + math.sin(vs_sp_[2]) * 2.5,
+                      vs_sp_[1] + math.cos(vs_sp_[2]) * 2.5) == ("rondvaart", vs_st_))
+boats_ = []
+ac.draw_houseboat = lambda ch, co, v, w, x, z0_, z1_, *a_: boats_.append((x, z0_, z1_))
+ac.render_street(ac.View(vs_st_["x"], vs_st_["z0"] - 30.0, 0.0, 160, 45), 400.0)
+ac.render_street(ac.View(vs_st_["x"], vs_st_["z1"] + 30.0, math.pi, 160, 45), 400.0)
+ac.draw_houseboat = real_hb_
+check("no houseboat moored where the tour boat lies",
+      boats_ and not any(abs(x_ - vs_st_["x"]) < 2.0 and z0_ < vs_st_["z1"] + 3.0
+                         and z1_ > vs_st_["z0"] - 3.0 for x_, z0_, z1_ in boats_))
+# The flag: its three colours given numbers of their own.
+mus_was_ = dict(ac.MUS)
+ac.MUS.update(red=901, white=902, royal=903)
+vs_x_ = vs_st_["door"][0] + vs_st_["into"] * 9.0
+vs_view_ = ac.View(vs_x_, (vs_st_["z0"] + vs_st_["z1"]) / 2,
+                   math.atan2(-vs_st_["into"], 0.0), 160, 45)
+vg_, vc_, _ = ac.render_street(vs_view_, 400.0)
+vtxt_ = "\n".join("".join(r_) for r_ in vg_)
+flag_ = {c_ for r_ in vc_ for c_ in r_} & {901, 902, 903}
+vs_boats_ = []
+real_vb_ = ac.draw_vaart_boat
+ac.draw_vaart_boat = lambda *a_: vs_boats_.append(1) or real_vb_(*a_)
+ac.render_street(vs_view_, 400.0)
+ac._vaart_out[0] = vs_st_["ci"]
+vs_was_ = len(vs_boats_)
+ac.render_street(vs_view_, 400.0)
+ac._vaart_out[0] = None
+ac.draw_vaart_boat = real_vb_
+check("from across the canal: the boat with her name, RONDVAART on the booth, and the "
+      "flag at her bow in its three colours - and none of her while she is out",
+      flag_ == {901, 902, 903} and vs_st_["name"] in vtxt_ and "RONDVAART" in vtxt_
+      and vs_was_ == 1 and len(vs_boats_) == 1,
+      "%s %s %s" % (sorted(flag_), vs_st_["name"] in vtxt_, len(vs_boats_)))
+
+
+def vs_frame_(t_, w_=160, h_=45, look_=0.0):
+    return ac.render_vaart({"st": vs_st_, "t0": 1000.0 - t_, "look": look_}, w_, h_,
+                           1000.0)
+
+
+def vs_stacked_(co_):
+    # A column with the red over the white over the blue.
+    for x_ in range(len(co_[0])):
+        col_ = [co_[y_][x_] for y_ in range(len(co_)) if co_[y_][x_] in (901, 902, 903)]
+        if col_ and col_ == sorted(col_) and len(set(col_)) == 3:
+            return True
+    return False
+
+
+vg_, vc_, _ = vs_frame_(1.0)
+vtxt_ = "\n".join("".join(r_) for r_ in vg_)
+check("aboard: the flag flying at the bow, red over white over blue, and the skipper "
+      "saying hello",
+      vs_stacked_(vc_) and ("%s: Goedenavond" % vs_st_["skipper"]) in vtxt_)
+vs_under_ = [e_[0] for e_ in ac._vaart_events(vs_st_, vs_plan_["pts"])
+             if e_[1] == "bridge"]
+vs_t_ = next(t_ for t_ in (n_ * 0.5 for n_ in range(int(vs_plan_["T"] * 2)))
+             if ac._vaart_under(*ac.vaart_pose(vs_plan_, t_)[:2]))
+vs_open_ = vs_frame_(vs_t_ - 6.0)[0]
+vs_arch_ = vs_frame_(vs_t_ + 0.5)[0]
+check("under a bridge the arch closes over the top of the picture",
+      sum(r_.count("#") for r_ in vs_arch_[:6]) > 3 * sum(r_.count("#")
+                                                          for r_ in vs_open_[:6]) + 20)
+vsdraw_ = 0
+for w_, h_ in ((40, 16), (60, 20), (80, 24), (120, 36), (299, 87), (300, 90),
+               (333, 101), (451, 133)):
+    for t_ in (0.0, vs_plan_["T"] * 0.3, vs_t_ + 0.5, vs_plan_["T"] - 2.0):
+        for look_ in (0.0, -1.2, 2.5):
+            g_, c_, _ = vs_frame_(t_, w_, h_, look_)
+            vsdraw_ += len(g_) == h_ and all(len(r_) == w_ for r_ in g_)
+check("and it draws at every size, all the way round, looking any way",
+      vsdraw_ == 8 * 4 * 3, str(vsdraw_))
+check("the flag is the same size on a big window as on a small one, for its size",
+      vs_stacked_(vs_frame_(3.0, 300, 90)[1]) and vs_stacked_(vs_frame_(3.0, 80, 24)[1]))
+ac.MUS.clear()
+ac.MUS.update(mus_was_)
+vg_ = ac.render_street(vs_view_, 400.0)[0]
+for c_ in (ac._cache, ac._open_cache, ac._lots, ac._vaart_cache, ac._vaart_plan_cache,
+           ac._market_cache, ac._cafe_cache):
+    c_.clear()
+check("and the quay is the same picture again with every cache cleared, her way too",
+      ac.render_street(vs_view_, 400.0)[0] == vg_
+      and ac.vaart_plan(ac.vaart_stage(vs_st_["ci"]))["pts"] == vs_plan_["pts"])
 
 # --- what hides behind a building, up high ------------------------------------------
 # A low building near you, rows 20 to 29, and a tall one behind it showing over
